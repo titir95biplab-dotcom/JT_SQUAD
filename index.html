@@ -1343,7 +1343,7 @@
         import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
         import { getFirestore, collection, addDoc, doc, getDoc, getDocs, setDoc, updateDoc, onSnapshot, query, where, orderBy, limit, deleteDoc, serverTimestamp, runTransaction, Timestamp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
 
-        import { setupWork } from "./work.js?v=1";
+        import { setupWork } from "./work.js?v=2";
 
         const firebaseConfig = { apiKey: "AIzaSyCtrDxf2S2Zp1hY1RMJQzLHb9TGnup4SLE", authDomain: "jt-squad-manager.firebaseapp.com", projectId: "jt-squad-manager", storageBucket: "jt-squad-manager.firebasestorage.app", messagingSenderId: "444609515858", appId: "1:444609515858:web:0e4d00cf14a107618bea8b" };
         const app = initializeApp(firebaseConfig);
@@ -1393,7 +1393,7 @@
                     } else { signOut(auth); }
                 }));
             } else {
-                listeners.forEach(u => u()); listeners = [];
+                listeners.forEach(u => u()); listeners = []; WORK?.leave();
                 document.getElementById('authSection').classList.remove('hidden');
                 document.getElementById('appLayout').classList.add('hidden');
                 document.getElementById('bottomNav').classList.add('hidden');
