@@ -738,6 +738,8 @@
                 </div>
             </div>
 
+            <div id="memberKot" class="hidden bn"></div>
+            <div id="memberDelivery" class="hidden bn"></div>
             <div id="memberHistory" class="member-tab hidden p-4 pb-24 space-y-4">
                 <h2 class="text-lg font-bold text-gray-800 px-1">Work History</h2>
                 <div id="historyList" class="space-y-3"></div>
@@ -1331,6 +1333,8 @@
 
         <nav class="floatnav flex justify-around items-center z-40 hidden fixed shrink-0" id="bottomNav">
             <button class="nav-btn active flex-1 flex flex-col items-center p-2 rounded-lg" onclick="switchMemberTab('dashboard')"><i class="fas fa-house mb-1"></i><span class="text-[10px] font-bold">Home</span></button>
+            <button id="navKot" class="nav-btn hidden flex-1 flex flex-col items-center p-2 rounded-lg" onclick="switchMemberTab('kot')"><i class="fas fa-utensils mb-1"></i><span class="text-[10px] font-bold">KOT</span></button>
+            <button id="navDelivery" class="nav-btn hidden flex-1 flex flex-col items-center p-2 rounded-lg" onclick="switchMemberTab('delivery')"><i class="fas fa-motorcycle mb-1"></i><span class="text-[10px] font-bold">Delivery</span></button>
             <button class="nav-btn flex-1 flex flex-col items-center p-2 rounded-lg" onclick="switchMemberTab('history')"><i class="fas fa-clock-rotate-left mb-1"></i><span class="text-[10px] font-bold">History</span></button>
             <button class="nav-btn flex-1 flex flex-col items-center p-2 rounded-lg" onclick="switchMemberTab('training')"><i class="fas fa-graduation-cap mb-1"></i><span class="text-[10px] font-bold">Training</span></button>
             <button class="nav-btn flex-1 flex flex-col items-center p-2 rounded-lg" onclick="switchMemberTab('profile')"><i class="fas fa-user mb-1"></i><span class="text-[10px] font-bold">Profile</span></button>
@@ -1343,7 +1347,7 @@
         import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
         import { getFirestore, collection, addDoc, doc, getDoc, getDocs, setDoc, updateDoc, onSnapshot, query, where, orderBy, limit, deleteDoc, serverTimestamp, runTransaction, Timestamp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
 
-        import { setupWork } from "./work.js?v=3";
+        import { setupWork } from "./work.js?v=5";
 
         const firebaseConfig = { apiKey: "AIzaSyCtrDxf2S2Zp1hY1RMJQzLHb9TGnup4SLE", authDomain: "jt-squad-manager.firebaseapp.com", projectId: "jt-squad-manager", storageBucket: "jt-squad-manager.firebasestorage.app", messagingSenderId: "444609515858", appId: "1:444609515858:web:0e4d00cf14a107618bea8b" };
         const app = initializeApp(firebaseConfig);
@@ -1421,14 +1425,13 @@
             const views = ['adminView', 'managerView', 'memberDashboard', 'clientView', 'inactiveView'];
             const nav = document.getElementById('bottomNav');
             document.getElementById('headerRoleDisplay').innerText = role.toUpperCase();
-            views.forEach(v => document.getElementById(v).classList.add('hidden'));
+            views.concat('memberKot', 'memberDelivery', 'memberHistory', 'memberTraining', 'memberProfile').forEach(v => document.getElementById(v).classList.add('hidden'));
             nav.classList.add('hidden');
             const off = currentUserData.inactive === true && role !== 'admin';
             const dot = document.querySelector('.role-chip > span');
             dot.classList.toggle('bg-green-500', !off); dot.classList.toggle('animate-pulse', !off); dot.classList.toggle('bg-gray-400', off);
             initLeaveBell(off ? 'inactive' : role);
             if (off) {
-                ['History','Training','Profile'].forEach(k => document.getElementById('member'+k).classList.add('hidden'));
                 document.getElementById('joinForm').classList.add('hidden');
                 document.getElementById('headerRoleDisplay').innerText = 'INACTIVE';
                 document.getElementById('inactiveView').classList.remove('hidden');
@@ -1443,6 +1446,27 @@
         }
 
         // --- ATTENDANCE ---
+        const geoSay = t => { const e = document.getElementById('geoError'); e.innerText = t; e.classList.toggle('hidden', !t); };
+        // Where is this phone? near(lat, lng) gives { dist (km), ... }. Goes on as soon as a reading is inside the radius, waits a little for a better one when it is rough,
+        // and always ends: with done(near), or with a message and the button as it was.
+        function locate(btn, label, near, done, far) {
+            geoSay(''); btn.disabled = true; let best = null, timer, id; const m = p => Math.round(p.coords.accuracy || 0);
+            const end = err => {
+                navigator.geolocation.clearWatch(id); clearTimeout(timer); btn.disabled = false;
+                if (best && best.dist * 1000 <= APP_CONFIG.radius) return done(best);
+                btn.innerText = label;
+                if (best && best.acc > APP_CONFIG.radius) geoSay(`ফোন ঠিক জায়গা ধরতে পারছে না (± ${best.acc} মিটার)। Settings-এ JT Squad-এর Location-এ "Use precise location" চালু করে আবার চাপুন।`);
+                else if (best) geoSay(far(best));
+                else if (err && err.code === 1) geoSay('Location-এর অনুমতি নেই। Settings থেকে JT Squad-কে Location দিন, তারপর আবার চাপুন।');
+                else geoSay('ফোন জায়গা ধরতে পারছে না। ফোনের Location চালু আছে কিনা দেখুন, দরজার কাছে গিয়ে আবার চাপুন।');
+            };
+            timer = setTimeout(end, 25000);
+            id = navigator.geolocation.watchPosition(p => {
+                const n = { ...near(p.coords.latitude, p.coords.longitude), acc: m(p) }, first = !best; if (first || n.acc <= best.acc || n.dist * 1000 <= APP_CONFIG.radius) best = n;
+                if (best.dist * 1000 <= APP_CONFIG.radius || best.acc <= 100) end(); else if (first) { clearTimeout(timer); timer = setTimeout(end, 8000); }
+            }, e => { if (e.code === 1) end(e); }, { enableHighAccuracy: true });
+        }
+
         document.getElementById('checkInBtn').onclick = async () => {
             if (currentUserData.inactive === true) return;
             if (regPending(currentUserData)) { window.openJoinForm(); return; }
@@ -1461,47 +1485,28 @@
                 if(clientDoc.exists()) { const c = clientDoc.data(); clientTarget = { lat: c.lat, lng: c.lng }; jobDetails = { clientId: job.clientId, clientName: c.name }; }
             }
             btn.innerText = "Locating...";
-            navigator.geolocation.getCurrentPosition(pos => {
-                let dist, locName;
-                if (clientTarget) {
-                    dist = getDist(pos.coords.latitude, pos.coords.longitude, clientTarget.lat, clientTarget.lng);
-                    locName = jobDetails.clientName; pendingCheckinOutlet = null;
-                } else {
-                    const n = nearestOutlet(pos.coords.latitude, pos.coords.longitude);
-                    dist = n.dist; locName = n.outlet.name; pendingCheckinOutlet = n.key;
-                }
-                if (dist * 1000 <= APP_CONFIG.radius) {
-                    navigator.mediaDevices.getUserMedia({video:{facingMode:"user"}}).then(stream => {
-                        const v = document.getElementById('videoElement'); v.srcObject = stream;
-                        const titleEl = document.querySelector('#cameraModal div.absolute');
-                        if(titleEl) titleEl.innerText = "Check In Verification";
-                        document.getElementById('cameraModal').classList.remove('hidden');
-                        document.getElementById('closeCameraBtn').onclick = () => { stream.getTracks().forEach(t=>t.stop()); document.getElementById('cameraModal').classList.add('hidden'); btn.innerText="CHECK IN"; };
-                    }).catch(e => { alert("Camera Error: " + e); btn.innerText="CHECK IN"; });
-                } else {
-                    btn.innerText="CHECK IN";
-                    document.getElementById('geoError').innerText = jobDetails
-                        ? `You are ${(dist*1000).toFixed(0)}m away from ${locName}.`
-                        : `You are ${(dist*1000).toFixed(0)}m away from the nearest outlet (${locName}).`;
-                    document.getElementById('geoError').classList.remove('hidden');
-                }
-            }, err => { alert("GPS Error"); btn.innerText="CHECK IN"; }, {enableHighAccuracy: true});
+            locate(btn, "CHECK IN", (lat, lng) => {
+                if (clientTarget) return { dist: getDist(lat, lng, clientTarget.lat, clientTarget.lng), name: jobDetails.clientName, key: null };
+                const n = nearestOutlet(lat, lng); return { dist: n.dist, name: n.outlet.name, key: n.key };
+            }, n => {
+                pendingCheckinOutlet = n.key; btn.innerText = "Camera...";
+                navigator.mediaDevices.getUserMedia({video:{facingMode:"user"}}).then(stream => {
+                    const v = document.getElementById('videoElement'); v.srcObject = stream;
+                    const titleEl = document.querySelector('#cameraModal div.absolute');
+                    if(titleEl) titleEl.innerText = "Check In Verification";
+                    document.getElementById('cameraModal').classList.remove('hidden');
+                    document.getElementById('closeCameraBtn').onclick = () => { stream.getTracks().forEach(t=>t.stop()); document.getElementById('cameraModal').classList.add('hidden'); btn.innerText="CHECK IN"; };
+                }).catch(e => { alert("Camera Error: " + e); btn.innerText="CHECK IN"; });
+            }, n => jobDetails ? `You are ${(n.dist*1000).toFixed(0)}m away from ${n.name}.` : `You are ${(n.dist*1000).toFixed(0)}m away from the nearest outlet (${n.name}).`);
         };
 
         document.getElementById('checkOutBtn').onclick = () => {
             const btn = document.getElementById('checkOutBtn');
-            btn.innerText = "Verifying Location...";
             if(!navigator.geolocation) return alert("Geolocation Access Required");
-            navigator.geolocation.getCurrentPosition(async (pos) => {
-                const n = nearestOutlet(pos.coords.latitude, pos.coords.longitude);
-                const dist = n.dist;
-                if (dist * 1000 > APP_CONFIG.radius) {
-                    btn.innerText = "END SHIFT";
-                    document.getElementById('geoError').innerText = `Too far to checkout! You are ${(dist*1000).toFixed(0)}m away from the nearest outlet (${n.outlet.name}).`;
-                    document.getElementById('geoError').classList.remove('hidden');
-                    return;
-                }
-                isCheckoutMode = true;
+            if (WORK.gpsOff()) return;
+            btn.innerText = "Verifying Location...";
+            locate(btn, "END SHIFT", (lat, lng) => { const n = nearestOutlet(lat, lng); return { dist: n.dist, name: n.outlet.name }; }, async () => {
+                isCheckoutMode = true; btn.innerText = "Camera...";
                 try {
                     const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
                     const v = document.getElementById('videoElement'); v.srcObject = stream;
@@ -1510,7 +1515,7 @@
                     document.getElementById('cameraModal').classList.remove('hidden');
                     document.getElementById('closeCameraBtn').onclick = () => { stream.getTracks().forEach(t => t.stop()); document.getElementById('cameraModal').classList.add('hidden'); btn.innerText = "END SHIFT"; };
                 } catch (e) { alert("Camera Error: " + e); btn.innerText = "END SHIFT"; }
-            }, (err) => { alert("GPS Error: " + err.message); btn.innerText = "END SHIFT"; }, { enableHighAccuracy: true });
+            }, n => `Too far to checkout! You are ${(n.dist*1000).toFixed(0)}m away from the nearest outlet (${n.name}).`);
         };
 
         document.getElementById('captureBtn').onclick = async () => {
@@ -2691,7 +2696,8 @@
         // Remember the open member tab so a live users/{uid} update (router re-run) doesn't bounce back to Home
         let curMemberTab = 'Dashboard';
         function showCurrentMemberTab() {
-            ['Dashboard','History','Training','Profile'].forEach(k => document.getElementById('member'+k).classList.toggle('hidden', k !== curMemberTab));
+            ['Dashboard','Kot','Delivery','History','Training','Profile'].forEach(k => document.getElementById('member'+k).classList.toggle('hidden', k !== curMemberTab));
+            WORK?.tabs();
         }
         window.switchMemberTab = (t) => {
             document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));

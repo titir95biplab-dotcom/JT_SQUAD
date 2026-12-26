@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"><title>Delivery</title>
+<!-- The Delivery tab of JT Squad: the same delivery panel as in the shop's app (cv2/track.js + cv2/rider.js are loaded from there, nothing is copied).
+     Opened by work.js in a frame, for a staff member whom the admin has linked to a delivery boy; so there is no login here. -->
+<base href="/JT--POS2/">
+<style>html,body{margin:0;height:100%;background:#fdf7fa}.msg{font:600 15px/1.6 system-ui,sans-serif;color:#4a3d52;text-align:center;padding:30vh 28px 0}.msg button{display:block;margin:18px auto 0;border:0;border-radius:12px;background:#34194f;color:#fff;font:700 14px system-ui,sans-serif;padding:12px 20px}
+/* JT Squad's menu floats over the lower end; who he is comes from JT Squad, so no logout here */
+#jtr .wrap{padding-bottom:120px!important}#jtr .toast{bottom:112px!important}#jtr .m{padding-bottom:112px!important}#jtr .lo{display:none!important}</style>
+</head>
+<body><div class="msg" id="msg">Loading…</div>
+<script type="module">
+const say = (t, again) => { const m = document.getElementById('msg'); m.textContent = t; if (again) { const b = document.createElement('button'); b.textContent = 'আবার চেষ্টা করুন'; b.onclick = () => location.reload(); m.append(b); } };
+let phone = ''; try { phone = parent !== window && parent.JTDelivery ? parent.JTDelivery.phone() : ''; } catch (e) { }
+if (!phone) location.replace('https://juicetherapy.pages.dev/nimta'); else try {
+    const V = 'https://www.gstatic.com/firebasejs/11.0.2/', [A, F] = await Promise.all([import(V + 'firebase-app.js'), import(V + 'firebase-firestore.js')]);
+    // Nimta's public web config, the same as on its own page; the panel connects to Birati by itself
+    window.db = F.getFirestore(A.initializeApp({ apiKey: 'AIzaSyDaBliTCScl1DyMc1h96Pe6_79lKWyB-VQ', authDomain: 'pos-majherhati.firebaseapp.com', projectId: 'pos-majherhati', appId: '1:245807455645:web:3a27d443062a60ae8fe374' }));
+    window.firebaseModules = F; window.STATE = { storeSettings: {} }; window.CV2_OUTLET = { outlet: 'Nimta' };
+    const load = f => new Promise((ok, no) => { const s = document.createElement('script'); s.src = f + '?h=' + Math.floor(Date.now() / 36e5); s.onload = ok; s.onerror = () => no(new Error(f)); document.head.append(s); });
+    await load('cv2/track.js'); await load('cv2/rider.js');
+    try { const s = await F.getDoc(F.doc(window.db, 'settings', 'store')); if (s.exists()) window.STATE.storeSettings = s.data(); } catch (e) { }   // Admin may have corrected the shop's point
+    const me = await window.JTRider.check(phone);
+    if (me) { window.JTRider.start(me); document.getElementById('msg').remove(); } else say('Delivery-র লিস্টে এই নম্বর নেই বা বন্ধ করা আছে। Admin-কে বলুন।', true);
+} catch (e) { console.warn(e); say('ইন্টারনেট পাওয়া যাচ্ছে না।', true); }
+</script>
+</body>
+</html>

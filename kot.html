@@ -1,0 +1,1347 @@
+<!DOCTYPE html>
+<!-- made by JT-Squad-App/kot_copy.py from the live kitchen screen; do not edit here -->
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>KOT Kitchen Display — Juice Therapy Majherhati</title>
+    <meta name="theme-color" content="#0D1A0D">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+        import { getFirestore, collection, query, where, orderBy, onSnapshot, doc, updateDoc, Timestamp, getDocs, runTransaction, increment, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyDaBliTCScl1DyMc1h96Pe6_79lKWyB-VQ",
+            authDomain: "pos-majherhati.firebaseapp.com",
+            projectId: "pos-majherhati",
+            storageBucket: "pos-majherhati.firebasestorage.app",
+            messagingSenderId: "245807455645",
+            appId: "1:245807455645:web:3a27d443062a60ae8fe374"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        window.db = getFirestore(app);
+        window.firebaseModules = { collection, query, where, orderBy, onSnapshot, doc, updateDoc, Timestamp, getDocs, runTransaction, increment, serverTimestamp };
+        window.firebaseReady = true;
+    </script>
+
+    <style>
+        :root {
+            --bg: #0A140A;
+            --surface: #111F11;
+            --card: #172217;
+            --border: rgba(0,200,80,0.18);
+            --primary: #00E676;
+            --primary-dark: #00C853;
+            --text: #E8F5E9;
+            --text-muted: #6B9E6B;
+            --warning: #FFD060;
+            --danger: #FF5252;
+            --preparing: #FF9500;
+            --ready: #00E676;
+            --queued: #4FC3F7;
+            --radius: 14px;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Manrope', sans-serif; -webkit-tap-highlight-color: transparent; }
+        body { background: var(--bg); color: var(--text); min-height: 100vh; overflow-x: hidden; }
+
+        /* ── LOGIN ── */
+        #loginScreen {
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            background: radial-gradient(ellipse at center, #0F2010 0%, #0A140A 70%);
+        }
+        .login-box {
+            width: 100%;
+            max-width: 360px;
+            text-align: center;
+        }
+        .login-logo {
+            font-size: 3.5rem;
+            margin-bottom: 10px;
+            filter: drop-shadow(0 0 20px rgba(0,230,118,0.6));
+        }
+        .login-title {
+            font-size: 1.4rem;
+            font-weight: 800;
+            color: var(--primary);
+            margin-bottom: 4px;
+            letter-spacing: 1px;
+        }
+        .login-subtitle {
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            margin-bottom: 30px;
+        }
+        .input {
+            width: 100%;
+            padding: 14px 16px;
+            background: rgba(255,255,255,0.06);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            color: var(--text);
+            font-size: 1rem;
+            margin-bottom: 12px;
+            letter-spacing: 0.5px;
+        }
+        .input:focus { outline: none; border-color: var(--primary); }
+
+        /* ── BUTTONS ── */
+        .btn {
+            padding: 12px 20px; border: none; border-radius: 10px;
+            font-weight: 700; cursor: pointer; transition: 0.2s;
+            font-size: 0.95rem; display: inline-flex; align-items: center;
+            justify-content: center; gap: 8px; font-family: 'Manrope', sans-serif;
+        }
+        .btn:active { transform: scale(0.97); }
+        .btn-primary { background: var(--primary); color: #0A140A; }
+        .btn-preparing { background: var(--preparing); color: #000; }
+        .btn-ready { background: var(--ready); color: #0A140A; }
+        .btn-secondary { background: rgba(255,255,255,0.07); color: var(--text-muted); border: 1px solid var(--border); }
+        .btn-danger { background: rgba(255,82,82,0.15); color: var(--danger); border: 1px solid rgba(255,82,82,0.3); }
+        .w-full { width: 100%; }
+        .hidden { display: none !important; }
+
+        /* ── HEADER ── */
+        header {
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+            padding: 12px 20px;
+            position: sticky;
+            top: 0;
+            z-index: 50;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .header-left { display: flex; align-items: center; gap: 12px; }
+        .header-logo { font-size: 1.5rem; }
+        .header-title { font-weight: 800; font-size: 1rem; color: var(--primary); line-height: 1.1; }
+        .header-sub { font-size: 0.72rem; color: var(--text-muted); }
+        .live-dot {
+            width: 9px; height: 9px; border-radius: 50%;
+            background: var(--primary);
+            box-shadow: 0 0 8px var(--primary);
+            animation: pulse 1.4s infinite;
+        }
+        @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+        /* ── TABS ── */
+        .tabs-bar {
+            display: flex;
+            gap: 8px;
+            padding: 12px 16px;
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+            overflow-x: auto;
+        }
+        .tab-btn {
+            padding: 8px 18px;
+            border-radius: 8px;
+            font-weight: 700;
+            font-size: 0.85rem;
+            cursor: pointer;
+            background: rgba(255,255,255,0.05);
+            color: var(--text-muted);
+            border: 1px solid transparent;
+            white-space: nowrap;
+            transition: 0.2s;
+            position: relative;
+        }
+        .tab-btn.active { background: var(--primary); color: #0A140A; border-color: var(--primary); }
+        .tab-badge {
+            position: absolute;
+            top: -6px; right: -6px;
+            background: var(--danger);
+            color: white;
+            border-radius: 50%;
+            width: 18px; height: 18px;
+            font-size: 0.65rem;
+            font-weight: 800;
+            display: flex; align-items: center; justify-content: center;
+            border: 2px solid var(--bg);
+        }
+
+        /* ── ORDER GRID ── */
+        .orders-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+            gap: 16px;
+            padding: 16px;
+        }
+
+        /* ── KOT CARD ── */
+        .kot-card {
+            background: var(--card);
+            border-radius: var(--radius);
+            border: 1.5px solid var(--border);
+            overflow: hidden;
+            transition: border-color 0.3s, box-shadow 0.3s;
+            position: relative;
+        }
+        .kot-card.status-queued   { border-color: rgba(79,195,247,0.4); }
+        .kot-card.status-preparing { border-color: rgba(255,149,0,0.6); box-shadow: 0 0 16px rgba(255,149,0,0.2); }
+        .kot-card.status-done     { border-color: rgba(0,230,118,0.5); box-shadow: 0 0 16px rgba(0,230,118,0.15); opacity: 0.75; }
+
+        .kot-card-header {
+            padding: 12px 14px 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            border-bottom: 1px dashed var(--border);
+        }
+        .kot-serial {
+            font-size: 1.3rem;
+            font-weight: 800;
+            color: var(--primary);
+            line-height: 1;
+        }
+        .kot-time {
+            font-size: 0.72rem;
+            color: var(--text-muted);
+            margin-top: 2px;
+        }
+        .kot-customer {
+            font-size: 0.82rem;
+            color: var(--text);
+            font-weight: 600;
+            margin-top: 3px;
+        }
+        .kot-source-badge {
+            font-size: 0.68rem;
+            padding: 3px 8px;
+            border-radius: 6px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .source-pos     { background: rgba(0,212,255,0.15); color: #00D4FF; }
+        .source-customer { background: rgba(123,140,222,0.2); color: #9FA8DA; }
+
+        /* ── Order type badge (dine-in / delivery) ── */
+        .kot-type-badge {
+            font-size: 0.68rem;
+            padding: 3px 8px;
+            border-radius: 6px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .type-dinein   { background: rgba(0,230,118,0.15); color: var(--ready); }
+        .type-delivery { background: rgba(255,149,0,0.18); color: var(--preparing); }
+
+        /* ── Per-item serve chips (parcel / delivery) ── */
+        .serve-chip {
+            font-size: 0.62rem;
+            padding: 2px 7px;
+            border-radius: 5px;
+            font-weight: 800;
+            letter-spacing: 0.4px;
+            white-space: nowrap;
+        }
+        .serve-parcel   { background: rgba(255,149,0,0.18); color: var(--preparing); border: 1px solid rgba(255,149,0,0.4); }
+        .serve-delivery { background: rgba(255,149,0,0.12); color: var(--preparing); border: 1px solid rgba(255,149,0,0.3); }
+
+        /* ── Prep time tracking ── */
+        .prep-timer {
+            display: inline-flex; align-items: center; gap: 4px;
+            margin-top: 4px;
+            font-size: 0.74rem;
+            font-weight: 800;
+            color: var(--preparing);
+        }
+        .prep-time-done {
+            margin-top: 4px;
+            font-size: 0.74rem;
+            font-weight: 700;
+            color: var(--ready);
+        }
+        .timing-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 8px;
+            margin-bottom: 12px;
+        }
+        .timing-cell {
+            background: rgba(255,255,255,0.04);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 8px;
+            text-align: center;
+        }
+        .timing-cell .tc-label { font-size: 0.62rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.4px; }
+        .timing-cell .tc-value { font-size: 0.95rem; font-weight: 800; color: var(--text); margin-top: 3px; }
+
+        .kot-status-bar {
+            padding: 6px 14px;
+            font-size: 0.75rem;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .status-bar-queued   { background: rgba(79,195,247,0.12); color: var(--queued); }
+        .status-bar-preparing { background: rgba(255,149,0,0.15); color: var(--preparing); }
+        .status-bar-done      { background: rgba(0,230,118,0.12); color: var(--ready); }
+
+        .kot-items-list {
+            padding: 10px 14px;
+        }
+        .kot-item-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 7px 0;
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+        }
+        .kot-item-row:last-child { border-bottom: none; }
+        .kot-item-qty {
+            font-size: 1.2rem;
+            font-weight: 800;
+            color: var(--primary);
+            min-width: 32px;
+            line-height: 1;
+        }
+        .kot-item-name {
+            flex: 1;
+            font-size: 0.95rem;
+            font-weight: 600;
+            padding: 0 8px;
+            color: var(--text);
+        }
+
+        .kot-card-footer {
+            padding: 10px 14px 12px;
+            display: flex;
+            gap: 8px;
+        }
+
+        /* ── EMPTY STATE ── */
+        .empty-state {
+            grid-column: 1/-1;
+            text-align: center;
+            padding: 60px 20px;
+            color: var(--text-muted);
+        }
+        .empty-icon { font-size: 3rem; margin-bottom: 12px; opacity: 0.5; }
+        .empty-text { font-size: 1rem; font-weight: 600; }
+
+        /* ── TOAST ── */
+        #toast {
+            position: fixed;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%) translateY(100px);
+            background: var(--surface);
+            color: var(--text);
+            padding: 12px 24px;
+            border-radius: 10px;
+            font-weight: 600;
+            font-size: 0.9rem;
+            z-index: 1000;
+            transition: transform 0.3s;
+            border: 1px solid var(--border);
+            box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+            white-space: nowrap;
+        }
+        #toast.show { transform: translateX(-50%) translateY(0); }
+        #toast.success { border-color: rgba(0,230,118,0.5); color: var(--primary); }
+        #toast.error   { border-color: rgba(255,82,82,0.4); color: var(--danger); }
+
+        /* ── DETAIL MODAL ── */
+        #detailModal {
+            position: fixed; inset: 0;
+            background: rgba(0,0,0,0.88);
+            z-index: 300;
+            display: flex; align-items: center; justify-content: center;
+            padding: 20px;
+        }
+        .detail-box {
+            background: var(--card);
+            border-radius: var(--radius);
+            border: 1px solid var(--border);
+            width: 100%;
+            max-width: 420px;
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+        .detail-header {
+            padding: 16px 18px;
+            border-bottom: 1px dashed var(--border);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        /* ── CLOCK ── */
+        #clock {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* ── RESPONSIVE ── */
+        @media (max-width: 600px) {
+            .orders-grid { grid-template-columns: 1fr; }
+        }
+
+        /* ── PREP BOARD (pinned panel above order grid) ── */
+        #prepBoardView {
+            padding: 14px 16px 4px;
+            display: block;
+            background: rgba(0,230,118,0.03);
+            border-bottom: 2px solid var(--border);
+        }
+        #prepBoardView.hidden-tab { display: none; }
+        #prepBoardView.collapsed .prep-board-grid { display: none; }
+        #prepBoardView.collapsed { padding-bottom: 14px; }
+
+        .prep-board-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+            gap: 14px;
+        }
+
+        .prep-collapse-btn {
+            background: rgba(255,255,255,0.07);
+            border: 1px solid var(--border);
+            color: var(--text-muted);
+            border-radius: 8px;
+            padding: 4px 12px;
+            font-size: 0.75rem;
+            font-weight: 700;
+            cursor: pointer;
+            font-family: 'Manrope', sans-serif;
+        }
+        .prep-collapse-btn:active { transform: scale(0.96); }
+
+        .prep-station-card {
+            background: var(--card);
+            border-radius: var(--radius);
+            border: 1.5px solid var(--border);
+            overflow: hidden;
+        }
+
+        .prep-station-header {
+            padding: 10px 14px;
+            font-size: 0.9rem;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.6px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .prep-fryer        { background: rgba(255,149,0,0.2);  color: #FF9500; border-bottom: 1px solid rgba(255,149,0,0.3); }
+        .prep-pizza-oven   { background: rgba(255,82,82,0.18); color: #FF6B6B; border-bottom: 1px solid rgba(255,82,82,0.3); }
+        .prep-beverage     { background: rgba(79,195,247,0.18);color: #4FC3F7; border-bottom: 1px solid rgba(79,195,247,0.3); }
+        .prep-assembly     { background: rgba(0,230,118,0.15); color: #00E676; border-bottom: 1px solid rgba(0,230,118,0.3); }
+        .prep-grill        { background: rgba(255,193,7,0.18);  color: #FFC107; border-bottom: 1px solid rgba(255,193,7,0.3); }
+        .prep-tandoor      { background: rgba(255,87,34,0.18);  color: #FF5722; border-bottom: 1px solid rgba(255,87,34,0.3); }
+
+        .prep-task-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 9px 14px;
+            border-bottom: 1px solid rgba(255,255,255,0.04);
+        }
+        .prep-task-row:last-child { border-bottom: none; }
+        .prep-task-action {
+            font-size: 0.78rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+            margin-bottom: 2px;
+        }
+        .prep-task-name {
+            font-size: 0.95rem;
+            font-weight: 700;
+            color: var(--text);
+        }
+        .prep-task-qty {
+            font-size: 1.4rem;
+            font-weight: 800;
+            color: var(--primary);
+            text-align: right;
+            line-height: 1;
+        }
+        .prep-task-unit {
+            font-size: 0.72rem;
+            color: var(--text-muted);
+            text-align: right;
+        }
+
+        .prep-empty {
+            padding: 14px 16px;
+            text-align: center;
+            color: var(--text-muted);
+            font-size: 0.85rem;
+        }
+
+        .prep-summary-bar {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 10px 16px;
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+            font-size: 0.82rem;
+            color: var(--text-muted);
+            flex-wrap: wrap;
+        }
+        .prep-count-badge {
+            background: rgba(0,230,118,0.15);
+            color: var(--primary);
+            border: 1px solid rgba(0,230,118,0.3);
+            padding: 3px 10px;
+            border-radius: 20px;
+            font-weight: 700;
+            font-size: 0.8rem;
+        }
+        .prep-last-updated {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            margin-left: auto;
+        }
+        .paid-badge {
+            display: inline-flex; align-items: center; gap: 4px;
+            background: rgba(0,230,118,0.18);
+            color: var(--ready);
+            border: 1px solid rgba(0,230,118,0.4);
+            padding: 3px 9px;
+            border-radius: 6px;
+            font-size: 0.7rem;
+            font-weight: 800;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+        }
+
+        /* ── BLINK for urgent orders ── */
+        @keyframes urgentBlink {
+            0%,100%{ box-shadow: 0 0 10px rgba(255,149,0,0.3); }
+            50%    { box-shadow: 0 0 24px rgba(255,149,0,0.7); }
+        }
+        .urgent { animation: urgentBlink 1.2s infinite; }
+
+        /* completed KOT tick overlay */
+        .kot-card.status-done::after {
+            content: '✓';
+            position: absolute;
+            top: 10px; right: 12px;
+            font-size: 1.4rem;
+            color: var(--ready);
+            opacity: 0.6;
+            font-weight: 900;
+        }
+            /* JT Squad's menu floats over the lower end */
+        body { padding-bottom: 96px; } #toast { bottom: 110px; } #toast:not(.show) { visibility: hidden; } #detailModal { padding-bottom: 104px; } .detail-box { max-height: 100%; }
+    </style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════
+     LOGIN SCREEN
+══════════════════════════════════ -->
+<!-- ══════════════════════════════════
+     MAIN KOT APP
+══════════════════════════════════ -->
+<div id="kotApp" class="hidden">
+
+    <!-- Header -->
+    <header>
+        <div class="header-left">
+            <span class="header-logo">🍳</span>
+            <div>
+                <div class="header-title">KITCHEN DISPLAY</div>
+                <div class="header-sub">Juice Therapy Majherhati</div>
+            </div>
+            <div class="live-dot" title="Live feed active"></div>
+        </div>
+        <div style="display:flex; align-items:center; gap:12px;">
+            <span id="clock"></span>
+        </div>
+    </header>
+
+    <!-- Tabs -->
+    <div class="tabs-bar">
+        <div class="tab-btn active" id="tab-queue"     onclick="switchTab('queue')">
+            ⏳ Queue
+            <span class="tab-badge hidden" id="badge-queue">0</span>
+        </div>
+        <div class="tab-btn" id="tab-preparing" onclick="switchTab('preparing')">
+            🔥 Preparing
+            <span class="tab-badge hidden" id="badge-preparing">0</span>
+        </div>
+        <div class="tab-btn" id="tab-done"       onclick="switchTab('done')">✅ Ready Today</div>
+    </div>
+
+    <!-- ══ TOP PANEL: PREP BOARD (Aggregated — always visible on active tabs) ══ -->
+    <div id="prepBoardView">
+        <div class="prep-summary-bar" id="prepSummaryBar" style="border-radius:10px; border:1px solid var(--border);">
+            <span style="font-weight:800; color:var(--primary);">📋 PREP BOARD</span>
+            <span class="prep-count-badge" id="prepActiveCount">0 active</span>
+            <span class="prep-count-badge" id="prepTaskCount" style="background:rgba(255,149,0,0.15); color:var(--preparing); border-color:rgba(255,149,0,0.3);">0 tasks</span>
+            <span class="prep-last-updated" id="prepLastUpdated"></span>
+            <button class="prep-collapse-btn" id="prepCollapseBtn" onclick="togglePrepBoard()">▲ Hide</button>
+        </div>
+        <div class="prep-board-grid" id="prepBoardGrid" style="margin-top:12px; margin-bottom:10px;">
+            <div style="grid-column:1/-1; text-align:center; padding:30px; color:var(--text-muted);">
+                <div style="font-size:2rem; margin-bottom:8px;">📋</div>
+                <div style="font-size:0.9rem; font-weight:600;">Prep Board loads when orders are active</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ══ BOTTOM PANEL: ASSEMBLY BOARD (Individual KOT tickets) ══ -->
+    <div id="ordersContainer" class="orders-grid"></div>
+
+</div>
+
+<!-- ══════════════════════════════════
+     DETAIL MODAL
+══════════════════════════════════ -->
+<div id="detailModal" class="hidden">
+    <div class="detail-box">
+        <div class="detail-header">
+            <div>
+                <div style="font-size:1.2rem; font-weight:800; color:var(--primary);" id="dlgSerial">KOT #----</div>
+                <div style="font-size:0.8rem; color:var(--text-muted);" id="dlgMeta">...</div>
+            </div>
+            <button class="btn btn-secondary" style="padding:6px 12px;" onclick="closeDetail()">✕</button>
+        </div>
+        <div id="dlgBody" style="padding:14px 18px;"></div>
+        <div id="dlgActions" style="padding:0 18px 18px; display:flex; gap:10px; flex-direction:column;"></div>
+    </div>
+</div>
+
+<!-- Toast -->
+<div id="toast"></div>
+
+<!-- ══════════════════════════════════
+     SCRIPTS
+══════════════════════════════════ -->
+<script>
+// ── STATE ──
+let allOrders    = [];
+let activeTab    = 'queue';
+let unsubscribe  = null;
+let currentDetailId = null;
+
+// ── RECIPE CACHE: Populated once on load { menuItemId: [ recipe step array ] } ──
+let RECIPE_CACHE = {};
+
+// ── STATION CONFIG ──
+const STATION_CONFIG = {
+    'Fryer':      { emoji: '🔥', cssClass: 'prep-fryer' },
+    'Pizza Oven': { emoji: '🍕', cssClass: 'prep-pizza-oven' },
+    'Beverage':   { emoji: '🥤', cssClass: 'prep-beverage' },
+    'Assembly':   { emoji: '🥗', cssClass: 'prep-assembly' },
+    'Grill':      { emoji: '🍖', cssClass: 'prep-grill' },
+    'Tandoor':    { emoji: '🫓', cssClass: 'prep-tandoor' },
+};
+
+// ── CLOCK ──
+function startClock() {
+    const el = document.getElementById('clock');
+    function tick() {
+        el.textContent = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        updateLiveTimers(); // keep "Preparing: Xm Ys" timers ticking
+    }
+    tick();
+    setInterval(tick, 1000);
+}
+
+// ── OPENED BY JT SQUAD (work.js) ──
+const SQUAD = (() => { try { return parent !== window && parent.JTKot && parent.JTKot.allowed() ? parent.JTKot : null; } catch (e) { return null; } })();
+if (SQUAD) { document.getElementById('kotApp').classList.remove('hidden'); window.addEventListener('load', () => { startClock(); startOrderFeed(); }); }
+else location.replace('https://pos-majherhati.web.app/');
+
+// ── LIVE RECIPE CACHE ──
+// Uses a real-time listener on the menu collection so any recipe change made
+// in POS Admin reaches the KOT screen instantly — no page reload needed.
+// (One full read on attach, then only changed docs — minimal Firebase reads.)
+let recipeUnsubscribe = null;
+
+function startRecipeCacheListener() {
+    return new Promise((resolve) => {
+        const { collection, onSnapshot } = window.firebaseModules;
+        let firstLoad = true;
+        recipeUnsubscribe = onSnapshot(collection(window.db, 'menu'), (snap) => {
+            RECIPE_CACHE = {};
+            snap.forEach(d => {
+                const data = d.data();
+                if (Array.isArray(data.recipe) && data.recipe.length > 0) {
+                    RECIPE_CACHE[d.id] = data.recipe;
+                }
+            });
+            const count = Object.keys(RECIPE_CACHE).length;
+            console.log(`✅ Recipe cache ${firstLoad ? 'loaded' : 'updated'}: ${count} item${count !== 1 ? 's' : ''} with recipes`);
+            if (count === 0) {
+                console.warn('⚠️ No recipes found in menu collection. Set up recipes in POS Admin → Inventory → Recipe Builder. Prep Board will be empty until recipes are configured.');
+            }
+            if (firstLoad) {
+                firstLoad = false;
+                resolve();
+            } else {
+                // Recipes changed while KOT is live — refresh the board immediately
+                renderPrepBoard();
+                updateBadges();
+            }
+        }, (e) => {
+            console.error('❌ Recipe cache listener failed:', e.message, '— Prep Board will be unavailable. If this is a permissions error, check Firestore rules for the menu collection.');
+            if (firstLoad) { firstLoad = false; resolve(); } // Don't block order feed
+        });
+    });
+}
+
+// ── AGGREGATION ENGINE ──
+function generateAggregatedPrepList(activeOrders) {
+    const prepBoard = {}; // { stationName: { 'Action: IngredientName': { qty, unit } } }
+
+    activeOrders.forEach(order => {
+        order.items.forEach(orderItem => {
+            const recipe = RECIPE_CACHE[orderItem.id];
+            if (!recipe) return;
+
+            recipe.forEach(step => {
+                const station    = step.station || 'Assembly';
+                const action     = step.action  || 'Prepare';
+                const ingredient = step.name;
+                const totalQty   = step.qty * orderItem.qty;
+
+                if (!prepBoard[station]) prepBoard[station] = {};
+                const key = `${action}::${ingredient}`;
+                if (!prepBoard[station][key]) {
+                    prepBoard[station][key] = { action, ingredient, qty: 0, unit: step.unit };
+                }
+                prepBoard[station][key].qty += totalQty;
+            });
+        });
+    });
+
+    return prepBoard;
+}
+
+// ── REAL-TIME FEED ──
+function startOrderFeed() {
+    const checkReady = setInterval(() => {
+        if (!window.firebaseReady) return;
+        clearInterval(checkReady);
+
+        // Start live recipe listener first, then start real-time order listener
+        startRecipeCacheListener().then(() => {
+            const { collection, query, where, orderBy, onSnapshot, Timestamp } = window.firebaseModules;
+
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+            // Convert to Firestore Timestamp for reliable comparison (matches POS behaviour)
+            const todayTimestamp = Timestamp.fromDate(today);
+
+            // Primary query: today's orders by timestamp
+            const q = query(
+                collection(window.db, 'orders'),
+                where('timestamp', '>=', todayTimestamp),
+                orderBy('timestamp', 'asc')
+            );
+
+            // Fallback query (no range filter) — used when index is missing or query fails
+            const qFallback = query(
+                collection(window.db, 'orders'),
+                orderBy('timestamp', 'asc')
+            );
+
+            function processSnap(snap) {
+                allOrders = snap.docs
+                    .map(d => ({ id: d.id, ...d.data() }))
+                    .filter(o => {
+                        if (o.status === 'cancelled') return false;
+                        // Client-side date filter for fallback query
+                        if (!o.timestamp) return false;
+                        const t = o.timestamp.toDate ? o.timestamp.toDate() : new Date(o.timestamp);
+                        return t >= today;
+                    });
+                renderOrders();
+                updateBadges();
+                renderPrepBoard(); // Always live — pinned panel above tickets
+            }
+
+            unsubscribe = onSnapshot(q, processSnap, (err) => {
+                console.warn('⚠️ Primary KOT query failed, switching to fallback:', err.message);
+                // Try fallback — fetches all orders and filters client-side
+                if (unsubscribe) unsubscribe();
+                unsubscribe = onSnapshot(qFallback, processSnap, (err2) => {
+                    console.error('❌ KOT feed failed completely:', err2.message);
+                    showToast('⚠️ Cannot load orders: ' + err2.message, 'error');
+                });
+            });
+        });
+    }, 100);
+}
+
+// ── TABS ──
+function switchTab(tab) {
+    activeTab = tab;
+    ['queue', 'preparing', 'done'].forEach(t => {
+        document.getElementById(`tab-${t}`).classList.toggle('active', t === tab);
+    });
+
+    // Prep Board stays pinned on active work tabs; hidden on "Ready Today"
+    const prepBoardView = document.getElementById('prepBoardView');
+    prepBoardView.classList.toggle('hidden-tab', tab === 'done');
+
+    renderOrders();
+    if (tab !== 'done') renderPrepBoard();
+}
+
+// ── PREP BOARD COLLAPSE ──
+let prepCollapsed = false;
+function togglePrepBoard() {
+    prepCollapsed = !prepCollapsed;
+    document.getElementById('prepBoardView').classList.toggle('collapsed', prepCollapsed);
+    document.getElementById('prepCollapseBtn').textContent = prepCollapsed ? '▼ Show' : '▲ Hide';
+}
+
+function updateBadges() {
+    const queueCount     = allOrders.filter(o => !o.kotStatus).length;
+    const preparingCount = allOrders.filter(o => o.kotStatus === 'preparing').length;
+
+    const qBadge  = document.getElementById('badge-queue');
+    const pBadge  = document.getElementById('badge-preparing');
+
+    qBadge.textContent = queueCount;
+    qBadge.classList.toggle('hidden', queueCount === 0);
+
+    pBadge.textContent = preparingCount;
+    pBadge.classList.toggle('hidden', preparingCount === 0);
+}
+
+// ── RENDER ORDER CARDS (Assembly Board) ──
+function renderOrders() {
+    let filtered;
+    if (activeTab === 'queue') {
+        filtered = allOrders.filter(o => !o.kotStatus);
+    } else if (activeTab === 'preparing') {
+        filtered = allOrders.filter(o => o.kotStatus === 'preparing');
+    } else {
+        // Ready Today: show ONLY the 3 most recently completed orders,
+        // so staff can't scroll the full day's list to tally sales.
+        filtered = allOrders.filter(o => o.kotStatus === 'completed')
+            .sort((a, b) => (tsMillis(b.kotCompletedAt) || tsMillis(b.timestamp) || 0)
+                          - (tsMillis(a.kotCompletedAt) || tsMillis(a.timestamp) || 0))
+            .slice(0, 3);
+    }
+
+    const container = document.getElementById('ordersContainer');
+    if (filtered.length === 0) {
+        const msgs = {
+            queue:     { icon: '🎉', text: 'No orders in queue' },
+            preparing: { icon: '🧑‍🍳', text: 'No orders being prepared' },
+            done:      { icon: '✅', text: 'No completed orders yet today' }
+        };
+        const m = msgs[activeTab];
+        container.innerHTML = `
+            <div class="empty-state">
+                <div class="empty-icon">${m.icon}</div>
+                <div class="empty-text">${m.text}</div>
+            </div>`;
+        return;
+    }
+
+    container.innerHTML = filtered.map(o => buildCard(o)).join('');
+}
+
+// ── RENDER PREP BOARD (Aggregated panel) ──
+function renderPrepBoard() {
+    if (activeTab === 'done') return; // Panel hidden on Ready Today tab
+
+    const activeForPrep = allOrders.filter(o => !o.kotStatus || o.kotStatus === 'preparing');
+    const prepBoard     = generateAggregatedPrepList(activeForPrep);
+    const taskCount     = Object.values(prepBoard).reduce((sum, tasks) => sum + Object.keys(tasks).length, 0);
+
+    // Summary bar
+    document.getElementById('prepActiveCount').textContent = `${activeForPrep.length} active order${activeForPrep.length !== 1 ? 's' : ''}`;
+    document.getElementById('prepTaskCount').textContent   = `${taskCount} task${taskCount !== 1 ? 's' : ''}`;
+    document.getElementById('prepLastUpdated').textContent = `Updated: ${new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+
+    const grid = document.getElementById('prepBoardGrid');
+
+    if (Object.keys(prepBoard).length === 0) {
+        const recipeCount = Object.keys(RECIPE_CACHE).length;
+        const noRecipeMsg = recipeCount === 0
+            ? '<div style="font-size:0.82rem; margin-top:8px; color:var(--warning);">⚠️ No recipes configured yet — ask admin to set up recipes in POS → Inventory → Recipe Builder</div>'
+            : '<div style="font-size:0.85rem; margin-top:6px;">All queued &amp; preparing orders will appear here once orders come in</div>';
+        grid.innerHTML = `
+            <div style="grid-column:1/-1; text-align:center; padding:50px 20px; color:var(--text-muted);">
+                <div style="font-size:3rem; margin-bottom:12px; opacity:0.5;">${recipeCount === 0 ? '📋' : '🎉'}</div>
+                <div style="font-size:1rem; font-weight:700;">${recipeCount === 0 ? 'Recipes not set up yet' : 'No active kitchen tasks'}</div>
+                ${noRecipeMsg}
+            </div>`;
+        return;
+    }
+
+    grid.innerHTML = Object.entries(prepBoard).map(([stationName, tasks]) => {
+        const cfg = STATION_CONFIG[stationName] || { emoji: '🏭', cssClass: 'prep-assembly' };
+        const taskRows = Object.values(tasks).map(task => `
+            <div class="prep-task-row">
+                <div>
+                    <div class="prep-task-action">${task.action}</div>
+                    <div class="prep-task-name">${task.ingredient}</div>
+                </div>
+                <div>
+                    <div class="prep-task-qty">${task.qty % 1 === 0 ? task.qty : task.qty.toFixed(1)}</div>
+                    <div class="prep-task-unit">${task.unit}</div>
+                </div>
+            </div>
+        `).join('');
+
+        return `
+        <div class="prep-station-card">
+            <div class="prep-station-header ${cfg.cssClass}">
+                <span>${cfg.emoji}</span>
+                <span>${stationName} Station</span>
+                <span style="margin-left:auto; font-size:0.75rem; opacity:0.7;">${Object.keys(tasks).length} task${Object.keys(tasks).length !== 1 ? 's' : ''}</span>
+            </div>
+            ${taskRows}
+        </div>`;
+    }).join('');
+}
+
+function getSerial(order) {
+    return order.timestamp ? order.timestamp.toMillis().toString().slice(-4) : '????';
+}
+
+function getTimeStr(order) {
+    if (!order.timestamp) return 'Just now';
+    const d = order.timestamp.toDate();
+    return d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+}
+
+function getElapsed(order) {
+    if (!order.timestamp) return '';
+    const diff = Math.floor((Date.now() - order.timestamp.toDate().getTime()) / 60000);
+    if (diff < 1) return 'Just now';
+    if (diff === 1) return '1 min ago';
+    return `${diff} mins ago`;
+}
+
+// ── ORDER TYPE / PARCEL HELPERS ──
+// Splits an item into segments based on order type and parcel split.
+// Returns [{ qty, tag }] where tag is 'DINE-IN' | 'PARCEL' | 'DELIVERY'.
+function itemServeSegments(item, orderType) {
+    const total = item.qty || 0;
+    if (orderType === 'delivery') return [{ qty: total, tag: 'DELIVERY' }];
+    const parcel = Math.min(item.parcelQty || 0, total);
+    const dine = total - parcel;
+    const segs = [];
+    if (dine > 0) segs.push({ qty: dine, tag: 'DINE-IN' });
+    if (parcel > 0) segs.push({ qty: parcel, tag: 'PARCEL' });
+    if (segs.length === 0) segs.push({ qty: total, tag: 'DINE-IN' });
+    return segs;
+}
+
+function orderTypeBadgeHtml(orderType) {
+    return orderType === 'delivery'
+        ? `<span class="kot-type-badge type-delivery">🚚 Delivery</span>`
+        : `<span class="kot-type-badge type-dinein">🍽️ Dine-in</span>`;
+}
+
+// ── TIMING HELPERS (prep-time tracking) ──
+// Normalize any Firestore timestamp/number to milliseconds.
+function tsMillis(ts) {
+    if (ts == null) return null;
+    if (typeof ts === 'number') return ts;
+    if (typeof ts.toMillis === 'function') return ts.toMillis();
+    if (typeof ts.toDate === 'function') return ts.toDate().getTime();
+    if (typeof ts.seconds === 'number') return ts.seconds * 1000;
+    return null;
+}
+
+// Human-friendly duration: "45s", "3m 20s", "1h 5m".
+function fmtDuration(ms) {
+    if (ms == null || isNaN(ms) || ms < 0) return '—';
+    const totalSec = Math.floor(ms / 1000);
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    if (m === 0) return `${s}s`;
+    if (m < 60) return `${m}m ${s}s`;
+    const h = Math.floor(m / 60);
+    return `${h}h ${m % 60}m`;
+}
+
+// Absolute clock time HH:MM for a timestamp, or '—' if missing.
+function fmtClock(ms) {
+    if (ms == null) return '—';
+    return new Date(ms).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+}
+
+// Compute wait / prep / total durations for an order from its lifecycle timestamps.
+function prepDurations(order) {
+    const placed  = tsMillis(order.timestamp);
+    const started = tsMillis(order.prepStartedAt);
+    const ready   = tsMillis(order.kotCompletedAt);
+    return {
+        placed, started, ready,
+        waitMs:  (placed != null && started != null) ? started - placed : null,  // queue wait
+        prepMs:  (started != null && ready != null)  ? ready - started  : null,  // cook time
+        totalMs: (placed != null && ready != null)   ? ready - placed   : null   // placed → ready
+    };
+}
+
+// Updates live "preparing" timers every second without re-rendering cards
+// (keeps existing DOM, sorting and prep board untouched).
+function updateLiveTimers() {
+    const now = Date.now();
+    document.querySelectorAll('[data-prep-start]').forEach(el => {
+        const start = parseInt(el.getAttribute('data-prep-start'), 10);
+        if (!isNaN(start)) el.textContent = '⏱ Preparing: ' + fmtDuration(now - start);
+    });
+}
+
+function buildCard(o) {
+    const serial   = getSerial(o);
+    const timeStr  = getTimeStr(o);
+    const elapsed  = getElapsed(o);
+    const kotStatus = o.kotStatus || null;
+    const totalQty  = o.items.reduce((s, i) => s + i.qty, 0);
+    const isPaid    = o.paymentStatus === 'completed';
+
+    // Card class
+    let cardClass = 'kot-card';
+    if (!kotStatus)             cardClass += ' status-queued';
+    else if (kotStatus === 'preparing') cardClass += ' status-preparing';
+    else if (kotStatus === 'completed') cardClass += ' status-done';
+
+    // Urgent: queued >10 mins
+    const minsOld = order => order.timestamp ? Math.floor((Date.now() - order.timestamp.toDate().getTime()) / 60000) : 0;
+    if (!kotStatus && minsOld(o) >= 10) cardClass += ' urgent';
+
+    // Status bar
+    let statusBar = '';
+    if (!kotStatus) {
+        const srcLabel = o.orderSource === 'customer' ? '📱 CUSTOMER ORDER' : '🖥️ POS ORDER';
+        statusBar = `<div class="kot-status-bar status-bar-queued">⏳ QUEUED — AWAITING KITCHEN · ${srcLabel}</div>`;
+    } else if (kotStatus === 'preparing') {
+        statusBar = `<div class="kot-status-bar status-bar-preparing">🔥 PREPARING NOW…</div>`;
+    } else {
+        statusBar = `<div class="kot-status-bar status-bar-done">✅ READY FOR PICKUP</div>`;
+    }
+
+    // Source badge
+    const sourceBadge = o.orderSource === 'customer'
+        ? `<span class="kot-source-badge source-customer">📱 Customer</span>`
+        : `<span class="kot-source-badge source-pos">🖥️ POS</span>`;
+
+    // Order type badge (dine-in / delivery)
+    const typeBadge = orderTypeBadgeHtml(o.orderType);
+
+    // Paid badge
+    const paidBadge = isPaid
+        ? `<span class="paid-badge">💳 PAID</span>`
+        : `<span style="font-size:0.7rem; color:var(--text-muted); font-weight:700;">⏳ UNPAID</span>`;
+
+    // Items (split into dine-in / parcel / delivery segments)
+    const itemRows = o.items.map(i => {
+        const segs = itemServeSegments(i, o.orderType || 'dine-in');
+        return segs.map(s => {
+            let chip;
+            if (s.tag === 'PARCEL')        chip = `<span class="serve-chip serve-parcel">📦 PARCEL</span>`;
+            else if (s.tag === 'DELIVERY') chip = `<span class="serve-chip serve-delivery">🚚 DELIVERY</span>`;
+            else chip = `<span style="color:var(--text-muted); font-size:0.78rem; white-space:nowrap;">${s.qty > 1 ? `${s.qty} pcs` : ''}</span>`;
+            return `
+        <div class="kot-item-row">
+            <span class="kot-item-qty">${s.qty}×</span>
+            <span class="kot-item-name">${i.name}</span>
+            ${chip}
+        </div>`;
+        }).join('');
+    }).join('');
+
+    // Action buttons
+    let actionBtns = '';
+    if (!kotStatus) {
+        actionBtns = `
+            <button class="btn btn-preparing w-full" onclick="markPreparing('${o.id}')">🔥 Start Preparing</button>
+        `;
+    } else if (kotStatus === 'preparing') {
+        actionBtns = `
+            <button class="btn btn-ready w-full" onclick="markReady('${o.id}')">✅ Mark as Ready</button>
+        `;
+    } else {
+        actionBtns = `
+            <button class="btn btn-secondary w-full" style="opacity:0.6; cursor:default; pointer-events:none;">✓ Completed</button>
+        `;
+    }
+
+    // Prep-time tracking line
+    let timingHtml = '';
+    if (kotStatus === 'preparing') {
+        const startMs = tsMillis(o.prepStartedAt);
+        timingHtml = (startMs != null)
+            ? `<div class="prep-timer" data-prep-start="${startMs}">⏱ Preparing: ${fmtDuration(Date.now() - startMs)}</div>`
+            : `<div class="prep-timer">⏱ Preparing…</div>`;
+    } else if (kotStatus === 'completed') {
+        const { prepMs, totalMs } = prepDurations(o);
+        timingHtml = `<div class="prep-time-done">✅ Prep ${fmtDuration(prepMs)} · Total ${fmtDuration(totalMs)}</div>`;
+    }
+
+    return `
+    <div class="${cardClass}" id="card-${o.id}" onclick="openDetail('${o.id}')">
+        <div class="kot-card-header">
+            <div>
+                <div class="kot-serial">KOT #${serial}</div>
+                <div class="kot-customer">${o.customerName || 'Guest'} · ${o.phone || ''}</div>
+                <div class="kot-time">🕒 ${timeStr} · ${elapsed}</div>
+                ${timingHtml}
+            </div>
+            <div style="display:flex; flex-direction:column; align-items:flex-end; gap:6px;">
+                ${sourceBadge}
+                ${typeBadge}
+                ${paidBadge}
+                <span style="font-size:0.72rem; color:var(--text-muted);">${totalQty} item${totalQty !== 1 ? 's' : ''}</span>
+            </div>
+        </div>
+        ${statusBar}
+        <div class="kot-items-list">${itemRows}</div>
+        <div class="kot-card-footer" onclick="event.stopPropagation()">
+            ${actionBtns}
+        </div>
+    </div>`;
+}
+
+// ── ACTIONS ──
+async function markPreparing(orderId) {
+    const { doc, updateDoc, serverTimestamp } = window.firebaseModules;
+    try {
+        await updateDoc(doc(window.db, 'orders', orderId), {
+            kotStatus: 'preparing',
+            prepStartedAt: serverTimestamp()
+        });
+        showToast('🔥 Marked as Preparing', 'success');
+        switchTab('preparing');
+    } catch (e) {
+        showToast('Error: ' + e.message, 'error');
+    }
+}
+
+// Resolve recipe steps for an order item: prefer the snapshot frozen inside the
+// order item itself, fall back to the live RECIPE_CACHE
+function getRecipeForOrderItem(orderItem) {
+    if (Array.isArray(orderItem.recipe) && orderItem.recipe.length > 0) return orderItem.recipe;
+    return RECIPE_CACHE[orderItem.id] || null;
+}
+
+// Compute ingId -> total qty for a set of order items
+function computeUsage(items) {
+    const usage = {};
+    for (const orderItem of (items || [])) {
+        const recipe = getRecipeForOrderItem(orderItem);
+        if (!recipe) continue;
+        for (const step of recipe) {
+            const rq = Number(step.qty) || 0, oq = Number(orderItem.qty) || 0;
+            if (!step.ingId || rq <= 0 || oq <= 0) continue;
+            usage[step.ingId] = (usage[step.ingId] || 0) + rq * oq;
+        }
+    }
+    return usage;
+}
+
+async function markReady(orderId) {
+    const { doc, updateDoc, runTransaction, increment, serverTimestamp } = window.firebaseModules;
+
+    let claim = null; // { usage, stockModel } when this call wins the finalization claim
+    try {
+        // Atomically mark completed AND claim stock finalization (so POS payment can't double-deduct)
+        await runTransaction(window.db, async (tx) => {
+            const ref = doc(window.db, 'orders', orderId);
+            const snap = await tx.get(ref);
+            if (!snap.exists()) throw new Error('Order not found');
+            const o = snap.data();
+
+            const usage = computeUsage(o.items);
+            const canFinalize = o.stockBlocked === true && o.stockFinalized !== true && Object.keys(usage).length > 0;
+
+            if (canFinalize) {
+                claim = { usage, stockModel: o.stockModel || 'legacy-block-deducted' };
+                tx.update(ref, { kotStatus: 'completed', stockFinalized: true, stockBlocked: false, kotCompletedAt: serverTimestamp() });
+            } else {
+                tx.update(ref, { kotStatus: 'completed', kotCompletedAt: serverTimestamp() });
+            }
+        });
+    } catch (e) {
+        claim = null; // transaction failed — nothing was claimed
+        if (e.code === 'permission-denied' || /permission/i.test(e.message || '')) {
+            // Firestore rules don't allow the stock fields yet — degrade gracefully:
+            // still mark the order ready so the kitchen flow keeps working
+            console.error('❌ Stock finalization denied by Firestore rules. ' +
+                'Publish the updated rules that allow unauthenticated order updates on ' +
+                "['kotStatus','stockBlocked','stockFinalized'] and ingredient updates on ['stock','blockedStock'].");
+            try {
+                await updateDoc(doc(window.db, 'orders', orderId), { kotStatus: 'completed', kotCompletedAt: serverTimestamp() });
+                showToast('⚠️ Marked ready, but stock NOT updated — update Firestore rules', 'error');
+                switchTab('done');
+                closeDetail();
+            } catch (e2) {
+                showToast('Error: ' + e2.message, 'error');
+            }
+            return;
+        }
+        showToast('Error: ' + e.message, 'error');
+        return;
+    }
+
+    // We won the claim → consume the ingredients now
+    if (claim) {
+        const isLegacy = claim.stockModel !== 'reserved-v2';
+        const results = await Promise.allSettled(Object.entries(claim.usage).map(([ingId, qty]) => {
+            // reserved-v2 deduct: stock -qty AND blockedStock -qty (reservation becomes consumption)
+            // legacy deduct: stock was already reduced at block time, only clear the blocked counter
+            const update = isLegacy
+                ? { blockedStock: increment(-qty) }
+                : { stock: increment(-qty), blockedStock: increment(-qty) };
+            return updateDoc(doc(window.db, 'ingredients', ingId), update);
+        }));
+        const failedCount = results.filter(r => r.status === 'rejected').length;
+        if (failedCount > 0) {
+            results.forEach((r, i) => {
+                if (r.status === 'rejected') console.error(`❌ Stock consume failed for ingredient '${Object.keys(claim.usage)[i]}':`, r.reason?.message || r.reason);
+            });
+            showToast(`⚠️ Ready, but ${failedCount} ingredient update(s) failed — check Firestore rules`, 'error');
+        } else {
+            console.log('📦 Kitchen completion consumed stock:', claim.usage);
+        }
+    }
+
+    showToast('✅ Order Ready for Pickup!', 'success');
+    switchTab('done');
+    closeDetail();
+}
+
+// ── DETAIL MODAL ──
+function openDetail(orderId) {
+    const order = allOrders.find(o => o.id === orderId);
+    if (!order) return;
+    currentDetailId = orderId;
+
+    const serial  = getSerial(order);
+    const timeStr = getTimeStr(order);
+    const elapsed = getElapsed(order);
+    const kotSt   = order.kotStatus || null;
+
+    document.getElementById('dlgSerial').textContent = `KOT #${serial}`;
+    document.getElementById('dlgMeta').textContent   = `${timeStr} · ${elapsed} · ${order.status.toUpperCase()}`;
+
+    // Source
+    const srcLabel = order.orderSource === 'customer' ? '📱 Customer App Order' : '🖥️ POS / Outlet Order';
+    const typeLabel = order.orderType === 'delivery' ? '🚚 Delivery' : '🍽️ Dine-in';
+
+    // KOT status
+    let kotStatusHtml = '';
+    if (!kotSt) {
+        kotStatusHtml = `<div style="background:rgba(79,195,247,0.12); color:var(--queued); padding:8px 12px; border-radius:8px; font-size:0.8rem; font-weight:700; margin-bottom:10px;">⏳ KITCHEN STATUS: QUEUED</div>`;
+    } else if (kotSt === 'preparing') {
+        kotStatusHtml = `<div style="background:rgba(255,149,0,0.15); color:var(--preparing); padding:8px 12px; border-radius:8px; font-size:0.8rem; font-weight:700; margin-bottom:10px;">🔥 KITCHEN STATUS: PREPARING</div>`;
+    } else {
+        kotStatusHtml = `<div style="background:rgba(0,230,118,0.12); color:var(--ready); padding:8px 12px; border-radius:8px; font-size:0.8rem; font-weight:700; margin-bottom:10px;">✅ KITCHEN STATUS: READY</div>`;
+    }
+
+    const itemsHtml = order.items.map(i => {
+        const segs = itemServeSegments(i, order.orderType || 'dine-in');
+        return segs.map((s, idx) => {
+            let chip = '';
+            if (s.tag === 'PARCEL')        chip = ` <span class="serve-chip serve-parcel">📦 PARCEL</span>`;
+            else if (s.tag === 'DELIVERY') chip = ` <span class="serve-chip serve-delivery">🚚 DELIVERY</span>`;
+            return `
+        <div class="kot-item-row">
+            <span class="kot-item-qty">${s.qty}×</span>
+            <span class="kot-item-name">${i.name}${chip}</span>
+        </div>`;
+        }).join('');
+    }).join('');
+
+    // Preparation timing breakdown
+    const { placed, started, ready, waitMs, prepMs, totalMs } = prepDurations(order);
+    const timingHtml = `
+        <div style="font-size:0.72rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.5px; margin:4px 0 6px;">⏱ Preparation Timing</div>
+        <div class="timing-grid">
+            <div class="timing-cell"><div class="tc-label">Placed</div><div class="tc-value">${fmtClock(placed)}</div></div>
+            <div class="timing-cell"><div class="tc-label">Started</div><div class="tc-value">${fmtClock(started)}</div></div>
+            <div class="timing-cell"><div class="tc-label">Ready</div><div class="tc-value">${fmtClock(ready)}</div></div>
+            <div class="timing-cell"><div class="tc-label">Wait</div><div class="tc-value">${fmtDuration(waitMs)}</div></div>
+            <div class="timing-cell"><div class="tc-label">Prep</div><div class="tc-value">${fmtDuration(prepMs)}</div></div>
+            <div class="timing-cell"><div class="tc-label">Total</div><div class="tc-value">${fmtDuration(totalMs)}</div></div>
+        </div>`;
+
+    document.getElementById('dlgBody').innerHTML = `
+        ${kotStatusHtml}
+        <div style="font-size:0.8rem; color:var(--text-muted); margin-bottom:10px;">${srcLabel} · ${typeLabel} · Customer: <strong>${order.customerName || 'Guest'}</strong> · 📞 ${order.phone || 'N/A'}</div>
+        <div style="margin-bottom:10px;">
+            ${order.paymentStatus === 'completed'
+                ? `<span class="paid-badge" style="font-size:0.8rem; padding:5px 12px;">💳 PAYMENT DONE</span>`
+                : `<span style="background:rgba(255,149,0,0.15); color:var(--preparing); padding:5px 12px; border-radius:6px; font-size:0.8rem; font-weight:700;">⏳ PAYMENT PENDING</span>`
+            }
+        </div>
+        <div style="border:1px solid var(--border); border-radius:10px; padding:4px 10px; margin-bottom:12px;">
+            ${itemsHtml}
+        </div>
+        ${timingHtml}
+        <div style="display:flex; justify-content:space-between; font-size:0.85rem; color:var(--text-muted);">
+            <span>Total Items: <strong style="color:var(--text)">${order.items.reduce((s, i) => s + i.qty, 0)}</strong></span>
+        </div>
+    `;
+
+    // Action buttons in modal
+    const actionsEl = document.getElementById('dlgActions');
+    if (!kotSt) {
+        actionsEl.innerHTML = `
+            <button class="btn btn-preparing w-full" onclick="markPreparing('${orderId}'); closeDetail();" style="font-size:1rem; padding:14px;">
+                🔥 Start Preparing This Order
+            </button>
+        `;
+    } else if (kotSt === 'preparing') {
+        actionsEl.innerHTML = `
+            <button class="btn btn-ready w-full" onclick="markReady('${orderId}');" style="font-size:1rem; padding:14px;">
+                ✅ Mark as Ready / Done
+            </button>
+        `;
+    } else {
+        actionsEl.innerHTML = `
+            <div style="text-align:center; color:var(--ready); font-weight:700; padding:10px;">✓ This order is completed</div>
+        `;
+    }
+
+    document.getElementById('detailModal').classList.remove('hidden');
+}
+
+function closeDetail() {
+    document.getElementById('detailModal').classList.add('hidden');
+    currentDetailId = null;
+}
+
+// Close on backdrop click
+document.getElementById('detailModal').addEventListener('click', function(e) {
+    if (e.target === this) closeDetail();
+});
+
+// ── TOAST ──
+let toastTimer;
+function showToast(msg, type = 'success') {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.className = `show ${type}`;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.className = '', 3000);
+}
+</script>
+
+</body>
+</html>
