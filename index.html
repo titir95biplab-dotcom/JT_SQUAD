@@ -350,6 +350,7 @@
                     <button class="admin-tab-btn" onclick="switchAdminTab('users', event)"><i class="fas fa-users"></i>Staff</button>
                     <button class="admin-tab-btn" onclick="switchAdminTab('joining', event)"><i class="fas fa-id-card"></i>Joining <span id="joinPendingDot" class="tab-dot hidden">0</span></button>
                     <button class="admin-tab-btn" onclick="switchAdminTab('training', event)"><i class="fas fa-graduation-cap"></i>Training</button>
+                    <button class="admin-tab-btn" onclick="switchAdminTab('phones', event)"><i class="fas fa-mobile-screen"></i>Phones <span id="wmDot" class="tab-dot hidden">0</span></button>
                     <button class="admin-tab-btn" onclick="switchAdminTab('shifts', event)"><i class="fas fa-clock"></i>Shifts</button>
                     <button class="admin-tab-btn" onclick="switchAdminTab('requests', event)"><i class="fas fa-envelope-open-text"></i>Leaves</button>
                     <button class="admin-tab-btn" onclick="switchAdminTab('clients', event)"><i class="fas fa-store"></i>Clients</button>
@@ -508,6 +509,7 @@
                     </div>
 
                     <!-- SETTINGS TAB -->
+                    <div id="adminTab-phones" class="hidden bn"><div id="wmAdmin" class="space-y-3"></div></div>
                     <div id="adminTab-settings" class="hidden space-y-4">
                         <div class="bg-white p-5 rounded-xl border border-gray-200 shadow-sm">
                             <h3 class="font-bold text-gray-800 text-sm uppercase mb-4 border-b pb-2">System Configuration</h3>
@@ -677,6 +679,7 @@
                     <h3 class="font-bold text-blue-800 text-xs uppercase mb-2"><i class="fas fa-calendar-check mr-2"></i>My Upcoming Slots</h3>
                     <div id="memberUpcomingList" class="space-y-2 text-sm text-blue-700"></div>
                 </div>
+                <div id="wmCard" class="bn"></div>
                 <div class="attend-card bg-white p-5 rounded-xl border border-gray-200 shadow-sm text-center">
                     <div class="flex items-center justify-between mb-4">
                         <h3 class="font-extrabold text-[11px] uppercase tracking-[.08em]" style="color:var(--muted)">Attendance</h3>
@@ -1340,6 +1343,8 @@
         import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
         import { getFirestore, collection, addDoc, doc, getDoc, getDocs, setDoc, updateDoc, onSnapshot, query, where, orderBy, limit, deleteDoc, serverTimestamp, runTransaction, Timestamp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
 
+        import { setupWork } from "./work.js?v=1";
+
         const firebaseConfig = { apiKey: "AIzaSyCtrDxf2S2Zp1hY1RMJQzLHb9TGnup4SLE", authDomain: "jt-squad-manager.firebaseapp.com", projectId: "jt-squad-manager", storageBucket: "jt-squad-manager.firebasestorage.app", messagingSenderId: "444609515858", appId: "1:444609515858:web:0e4d00cf14a107618bea8b" };
         const app = initializeApp(firebaseConfig);
         const auth = getAuth(app);
@@ -1366,6 +1371,7 @@
         }
         let currentUserData = null, workTimerInterval = null, currentShiftId = null, listeners = [];
         let isCheckoutMode = false, pendingCheckinOutlet = null;
+        let WORK = null;   // shift mode (work.js)
 
         // Store for current detail modal user
         let detailModalUserId = null;
@@ -1440,6 +1446,7 @@
         document.getElementById('checkInBtn').onclick = async () => {
             if (currentUserData.inactive === true) return;
             if (regPending(currentUserData)) { window.openJoinForm(); return; }
+            if (WORK.stops()) return;
             isCheckoutMode = false;
             const btn = document.getElementById('checkInBtn');
             if(!navigator.geolocation) return alert("Geolocation Access Required");
@@ -1639,6 +1646,7 @@
             loadAdminShifts();
             initJoiningAdmin();
             initTrainingBoard('adminTrainBoard');
+            WORK.admin();
             initOffReminder('adminOffReminder');
             trRenderers.set('editor', renderTrainEditor); renderTrainEditor();
 
@@ -2365,6 +2373,7 @@
             document.getElementById('memberInitials').innerText = d.name.substring(0,2).toUpperCase();
             renderJoinGate(d);
             initMyTraining(d);
+            WORK.member(d);
             renderOffDayCard(d);
             document.getElementById('leaveDate').min = localISO(new Date());
             const hr = new Date().getHours();
@@ -2413,6 +2422,7 @@
                     currentShiftId = snap.docs[0].id;
                     const start = snap.docs[0].data().checkInTime.toDate();
                     inBtn.classList.add('hidden'); outBtn.classList.remove('hidden');
+                    WORK.shiftIs(currentShiftId, snap.docs[0].data(), true);
                     if(workTimerInterval) clearInterval(workTimerInterval);
                     workTimerInterval = setInterval(() => {
                         const diff = new Date() - start;
@@ -2420,6 +2430,7 @@
                     }, 1000);
                 } else {
                     currentShiftId = null; inBtn.classList.remove('hidden'); outBtn.classList.add('hidden');
+                    WORK.shiftIs(null, null, !snap.metadata.fromCache);
                     if(workTimerInterval) clearInterval(workTimerInterval);
                 }
             }));
@@ -2673,7 +2684,7 @@
 
         window.switchAdminTab = (t, e) => {
             document.querySelectorAll('.admin-tab-btn').forEach(b => b.classList.remove('active')); e.currentTarget.classList.add('active');
-            ['overview','users','joining','training','shifts','requests','settings','clients'].forEach(k => document.getElementById(`adminTab-${k}`).classList.add('hidden'));
+            ['overview','users','joining','training','phones','shifts','requests','settings','clients'].forEach(k => document.getElementById(`adminTab-${k}`).classList.add('hidden'));
             document.getElementById(`adminTab-${t}`).classList.remove('hidden');
         };
 
@@ -4068,6 +4079,8 @@
             finally { btn.disabled = false; btn.innerHTML = '<i class="fas fa-check mr-1"></i> Session Save'; }
         };
 
+
+        WORK = setupWork({ db, auth, fs: { doc, collection, query, where, onSnapshot, setDoc }, OUTLETS, cfg: () => APP_CONFIG, trSub, toast: showToast, esc, apiKey: firebaseConfig.apiKey });
     </script>
 </body>
 </html>

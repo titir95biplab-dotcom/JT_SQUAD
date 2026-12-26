@@ -1,0 +1,202 @@
+// Shift mode: during a checked-in shift only calls, messages and WhatsApp stay open on the staff member's phone.
+// The blocking itself is done by the Android app (JT-Squad-App, window.JTWork); a web page or an installed web app cannot do it.
+// This file: the consent + permission screens, start/stop with the shift, and the admin's "Phones" tab.
+// Data: settings/workmode {off, brk, need}   work_phones/{uid} {web, apk, consent, perm, now, tries, unlockUntil, exempt, maps}
+export const APK = 'https://juicetherapy.pages.dev/jt-squad.apk';
+const TEXT_V = 1;                       // raise it when the consent text changes: everyone is asked again
+const STAFF = ['member', 'fulltime', 'manager'];
+
+export function setupWork(x) {
+    const { db, auth, fs, OUTLETS, cfg, trSub, toast, esc } = x;
+    const { doc, collection, query, where, onSnapshot, setDoc } = fs;
+    const $ = id => document.getElementById(id), N = () => window.JTWork;
+    let begun = 0, S = null, me = null, D = null, meUid = '', shift = null, sig = '', opened = false, agreed = false, said = '';
+    const phone = () => { try { return JSON.parse(N().state()); } catch (e) { return {}; } };
+    const ready = p => !!(p.usage && p.overlay && p.loc);
+    const on = () => S && !S.off && D && !D.exempt;
+    const yes = () => D && D.consent && D.consent.s === 'yes' && D.consent.v === TEXT_V;
+    const mins = ms => Math.max(1, Math.round(ms / 60000));
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), droid = /Android/.test(navigator.userAgent);
+
+    css();
+
+    // ── on the staff member's phone ──
+    function member(d) {
+        if (!STAFF.includes(d.role)) return; me = d;
+        if (meUid !== d.uid) { meUid = d.uid; D = null; shift = null; sig = ''; opened = false; agreed = false; said = ''; }
+        trSub('wmSet', () => onSnapshot(doc(db, 'settings', 'workmode'), s => { S = s.exists() ? s.data() : {}; step(); }, () => { }));
+        trSub('wmMine:' + d.uid, () => onSnapshot(doc(db, 'work_phones', d.uid), s => { D = s.exists() ? s.data() : {}; step(); report(); }, () => { }));
+    }
+
+    // which phone this is, and how JT Squad is opened on it. This is how the admin sees who already has it
+    async function report() {
+        if (!me || !D) return; const now = Date.now();
+        if (N()) {
+            const p = phone(), perm = { usage: !!p.usage, overlay: !!p.overlay, loc: !!p.loc, battery: !!p.battery, note: !!p.note }, a = D.apk || {};
+            const s = JSON.stringify([perm, p.v]); if (s === said && now - (a.at || 0) < 6 * 36e5) return; said = s;
+            if (a.at && now - a.at < 6 * 36e5 && a.v === p.v && a.model === p.model && JSON.stringify(Object.entries(D.perm || {}).sort()) === JSON.stringify(Object.entries(perm).sort())) return;
+            return put({ apk: { first: a.first || now, at: now, v: p.v || 1, os: p.os || '', model: ((p.maker || '') + ' ' + (p.model || '')).trim() }, perm });
+        }
+        const w = D.web || {}; if (now - (w.at || 0) < 6 * 36e5 || said === 'web') return; said = 'web';
+        let kind = matchMedia('(display-mode: standalone)').matches || navigator.standalone ? 'app' : 'browser', model = '';
+        try { if (kind === 'browser' && navigator.getInstalledRelatedApps && (await navigator.getInstalledRelatedApps()).length) kind = 'app'; } catch (e) { }
+        try { model = (await navigator.userAgentData.getHighEntropyValues(['model'])).model || ''; } catch (e) { }
+        put({ web: { first: w.first || now, at: now, kind: w.kind === 'app' ? 'app' : kind, plat: ios ? 'ios' : droid ? 'android' : 'other', model: model || w.model || '' } });
+    }
+    const put = o => setDoc(doc(db, 'work_phones', me.uid), Object.assign({ uid: me.uid, name: me.name || '' }, o), { merge: true }).catch(() => { });
+
+    // called with the running shift, or null when there is none (only when the server said so)
+    function shiftIs(id, data, sure) { if (id) shift = { id, start: data.checkInTime?.toDate?.()?.getTime?.() || Date.now(), outlet: data.outlet || null }; else if (sure) shift = null; else return; step(); }
+
+    function step() {
+        if (!me || !S || !D) return; const n = N();
+        if (n) {
+            const p = phone();
+            if (shift && on() && yes() && p.usage && p.overlay) {
+                const j = { uid: me.uid, shift: shift.id, start: shift.start, day: new Date().toLocaleDateString('en-CA'), key: x.apiKey, shops: shift.outlet ? Object.values(OUTLETS).map(o => ({ lat: +o.lat, lng: +o.lng })) : [], radius: +cfg().radius || 200, maps: !!D.maps, brk: +S.brk || 0, until: D.unlockUntil || 0 };
+                const s = JSON.stringify(j); if ((s !== sig || (!p.run && Date.now() - begun > 20000)) && Date.now() - shift.start < 15.9 * 36e5) { sig = s; begun = Date.now(); j.rt = auth.currentUser?.refreshToken || ''; n.begin(JSON.stringify(j)); }
+            } else if (p.run && p.uid === me.uid && (!shift || !on())) { sig = ''; n.end(); }
+            if (!opened && on() && (!yes() || !ready(p))) { opened = true; gate(); }
+        }
+        card(); if ($('wmGate')) gate();
+    }
+
+    // the small card on the home page
+    function card() {
+        const c = $('wmCard'); if (!c || !me) return; let h = '';
+        if (on()) {
+            if (N()) {
+                const p = phone(), t = Date.now(), m = p.mode;
+                if (!yes() || !ready(p)) h = row('fa-shield-halved', '#FDECEE', 'var(--melon)', 'শিফট মোড চালু করুন', yes() ? 'কিছু অনুমতি বাকি আছে' : 'Check In করার আগে একবার অনুমতি দিতে হবে', 'চালু করুন', 'gate');
+                else if (!shift) h = row('fa-shield-halved', '#EAF6EC', 'var(--kiwi)', 'শিফট মোড তৈরি আছে', 'Check In করলে চালু হবে, শিফট শেষে নিজে বন্ধ হবে');
+                else if (m === 'break') h = row('fa-mug-hot', '#FFF4DC', '#B7791F', 'Break চলছে', `${mins(p.brkEnd - t)} মিনিট বাকি, সব অ্যাপ খোলা`, 'কাজে ফিরি', 'back');
+                else if (m === 'free') h = row('fa-lock-open', '#FFF4DC', '#B7791F', 'Admin খুলে দিয়েছেন', `${mins(p.until - t)} মিনিট সব অ্যাপ খোলা`);
+                else if (m === 'away') h = row('fa-location-dot', '#FFF4DC', '#B7791F', 'আপনি দোকানের বাইরে', 'সব অ্যাপ খোলা, দোকানে ফিরলে আবার চালু হবে');
+                else h = row('fa-shield-halved', '#EAF6EC', 'var(--kiwi)', 'শিফট মোড চলছে', 'Call, Messages আর WhatsApp খোলা', p.brkLeft > 0 ? `Break ${mins(p.brkLeft)} মিনিট` : '', 'brk');
+            } else if (droid) h = row('fa-mobile-screen', '#F3ECF8', 'var(--plum-2)', D.apk ? 'JT Squad app থেকে Check In করুন' : 'JT Squad app নামান', D.apk ? 'আপনার ফোনে app install আছে' : 'শিফট মোডের জন্য ফোনে app লাগবে', D.apk ? '' : 'নামান', 'get');
+        }
+        if (c.dataset.h !== h) { c.dataset.h = h; c.innerHTML = h; }
+    }
+    const row = (ic, bg, col, t, s, btn, act) => `<div class="wm-card"><div class="wm-ic" style="background:${bg};color:${col}"><i class="fas ${ic}"></i></div><div class="wm-t"><b>${t}</b><span>${s}</span></div>${btn ? `<button data-wm="${act}">${btn}</button>` : ''}</div>`;
+
+    // before CHECK IN: true = stop, something has to be done first
+    function stops() {
+        if (!on()) return false;
+        if (N()) { if (yes() && ready(phone())) return false; gate(); return true; }
+        if (S.need && !ios) { getApp(); return true; }
+        return false;
+    }
+
+    // ── consent, then the permissions one by one ──
+    function gate(close) {
+        let g = $('wmGate'); if (close) { if (g) g.remove(); return; }
+        const p = phone(), ok = yes() || agreed; let h;
+        if (!ok) h = `<div class="wm-hero"><div class="wm-big"><i class="fas fa-shield-halved"></i></div><h2>শিফট মোড</h2><p>Shift mode</p></div><div class="wm-in">
+            <p class="wm-lead">শিফটের সময় ফোনে শুধু এই ৩টে খোলা থাকবে:</p>
+            <div class="wm-three"><div><i class="fas fa-phone"></i>Call</div><div><i class="fas fa-message"></i>Messages</div><div><i class="fab fa-whatsapp"></i>WhatsApp</div></div>
+            <ul class="wm-ul"><li><i class="fas fa-play"></i><span><b>কখন চালু হয়:</b> Check In করলে, যতক্ষণ আপনি দোকানে আছেন।</span></li><li><i class="fas fa-stop"></i><span><b>কখন বন্ধ হয়:</b> শিফট শেষ করলে সব অ্যাপ নিজে থেকেই খুলে যায়। দোকানের বাইরে গেলেও খুলে যায়।</span></li>
+            <li><i class="fas fa-eye"></i><span><b>Admin কী দেখেন:</b> শিফট মোড চালু কিনা, ফোনের মডেল, আর শিফটে কোন বন্ধ অ্যাপ কতবার খোলা হয়েছে।</span></li><li><i class="fas fa-user-shield"></i><span><b>কী দেখা হয় না:</b> আপনার মেসেজ, ছবি, call, পাসওয়ার্ড বা স্ক্রিনের লেখা। শিফটের বাইরে কিছুই দেখা হয় না।</span></li>
+            <li><i class="fas fa-phone-volume"></i><span><b>জরুরি দরকারে:</b> call সবসময় চলবে। অন্য অ্যাপ লাগলে Admin-কে বলুন, তিনি সঙ্গে সঙ্গে খুলে দিতে পারেন।</span></li></ul>
+            <p class="wm-en">During a shift at the outlet only calls, messages and WhatsApp stay open. The admin sees whether shift mode is on, your phone model, and which blocked apps were opened and how often. Your messages, photos, calls and screen are never read. It stops when the shift ends.</p>
+            <button class="wm-go" data-wm="yes">আমি রাজি, Allow</button><button class="wm-no" data-wm="no">এখন নয়</button></div>`;
+        else {
+            const L = [['usage', 'fa-chart-simple', 'Usage access', 'লিস্টে <b>JT Squad</b> খুঁজে চালু করুন', p.usage], ['overlay', 'fa-window-restore', 'Display over other apps', '<b>JT Squad</b> চালু করুন', p.overlay], ['loc', 'fa-location-dot', 'Location', p.loc && !p.gps ? 'ফোনের Location চালু করুন' : '<b>While using the app</b> চাপুন', p.loc && p.gps], ['battery', 'fa-battery-half', 'Battery', '<b>Allow</b> চাপুন, নাহলে ফোন এটা বন্ধ করে দেয়', p.battery], ['note', 'fa-bell', 'Notification', '<b>Allow</b> চাপুন', p.note]];
+            const slow = /xiaomi|redmi|poco|oppo|realme|vivo|iqoo|huawei|honor/i.test(p.maker || ''), all = ready(p), next = L.find(l => !l[4]);
+            h = `<div class="wm-hero sm"><h2>${all ? 'সব তৈরি' : 'অনুমতি দিন'}</h2><p>${all ? 'এবার Check In করতে পারবেন' : 'প্রতিটা একবার করলেই হবে'}</p></div><div class="wm-in">${L.map((l, i) => `<div class="wm-p ${l[4] ? 'ok' : ''}"><div class="n">${l[4] ? '<i class="fas fa-check"></i>' : '<i class="fas ' + l[1] + '"></i>'}</div><div class="wm-t"><b>${l[2]}</b><span>${l[4] ? 'চালু আছে' : l[3]}</span></div>${l[4] ? '' : `<button data-wm="ask:${l[0]}" class="${next === l ? 'hot' : ''}">Allow</button>`}</div>`).join('')}
+            ${slow ? `<div class="wm-p"><div class="n"><i class="fas fa-rotate"></i></div><div class="wm-t"><b>Autostart</b><span>${esc(p.maker)} ফোনে JT Squad-এর Autostart চালু করুন</span></div><button data-wm="ask:auto">খুলুন</button></div>` : ''}
+            ${p.sdk >= 33 && !(p.usage && p.overlay) ? `<div class="wm-help"><b>সুইচটা ছাই রঙের, চাপা যাচ্ছে না?</b><br>"Restricted setting" লেখা এলে: নিচের বোতামে App info খুলুন, উপরে ডানদিকে ⋮ চেপে <b>Allow restricted settings</b> দিন, তারপর এখানে ফিরে আবার Allow চাপুন।<button data-wm="ask:app">App info খুলুন</button></div>` : ''}
+            <button class="wm-go" data-wm="done" ${all ? '' : 'disabled'}>${all ? 'ঠিক আছে' : 'উপরের ৩টে লাগবে'}</button>${all ? '' : '<button class="wm-no" data-wm="later">পরে করব</button>'}</div>`;
+        }
+        if (!g) { g = document.createElement('div'); g.id = 'wmGate'; g.className = 'bn'; document.body.appendChild(g); }
+        if (g.dataset.h !== h) { const y = g.scrollTop; g.dataset.h = h; g.innerHTML = h; g.scrollTop = ok ? y : 0; }
+    }
+
+    function getApp() {
+        let g = $('wmGet'); if (g) g.remove(); g = document.createElement('div'); g.id = 'wmGet'; g.className = 'bn';
+        g.innerHTML = `<div class="wm-sheet"><h3>JT Squad app নামান</h3><p>শিফট মোড শুধু app থেকে চলে। আগে থেকে web app থাকলেও এটা লাগবে, কারণ web app অন্য অ্যাপ বন্ধ করতে পারে না।</p><ol><li><b>নামান</b> চাপুন, তারপর ফাইলটা খুলুন।</li><li>ফোন জিজ্ঞেস করলে <b>Install unknown apps</b> চালু করুন।</li><li><b>Install</b> চাপুন, app খুলে একই email আর password দিয়ে login করুন।</li></ol><a href="${APK}" class="wm-go">নামান</a><button class="wm-no" data-wm="closeget">বন্ধ করুন</button></div>`;
+        document.body.appendChild(g);
+    }
+
+    document.addEventListener('click', e => {
+        const b = e.target.closest('[data-wm]'); if (!b) { if (e.target.id === 'wmGet') e.target.remove(); return; } const a = b.dataset.wm;
+        if (a === 'gate') gate(); else if (a === 'yes') { agreed = true; put({ consent: { s: 'yes', at: Date.now(), v: TEXT_V } }); gate(); }
+        else if (a === 'no') { put({ consent: { s: 'no', at: Date.now(), v: TEXT_V } }); gate(true); toast('শিফট মোড ছাড়া এই app থেকে Check In হবে না'); }
+        else if (a === 'done') { gate(true); step(); report(); } else if (a === 'later') gate(true); else if (a.startsWith('ask:')) N().ask(a.slice(4));
+        else if (a === 'brk') { if (confirm('Break শুরু করবেন? সব অ্যাপ খুলে যাবে।')) N().brk(true); } else if (a === 'back') N().brk(false); else if (a === 'get') getApp(); else if (a === 'closeget') $('wmGet').remove();
+        else act(a, b);
+    });
+    window.addEventListener('jtwork', () => { if (!me || !N()) return; step(); report(); });
+    setInterval(() => { if (me && N() && shift) card(); }, 20000);
+
+    // ── admin: the Phones tab ──
+    let staff = [], P = {}, live = {}, A = {}; const openRows = new Set();
+    function admin() {
+        trSub('wmStaff', () => onSnapshot(query(collection(db, 'users'), where('role', 'in', STAFF)), s => { staff = s.docs.map(d => ({ uid: d.id, ...d.data() })).filter(u => !u.inactive); draw(); }));
+        trSub('wmAll', () => onSnapshot(collection(db, 'work_phones'), s => { P = {}; s.docs.forEach(d => P[d.id] = d.data()); draw(); }));
+        trSub('wmLive', () => onSnapshot(query(collection(db, 'shifts'), where('status', '==', 'active')), s => { live = {}; s.docs.forEach(d => live[d.data().userId] = { id: d.id, at: d.data().checkInTime?.toDate?.() }); draw(); }));
+        trSub('wmCfg', () => onSnapshot(doc(db, 'settings', 'workmode'), s => { A = s.exists() ? s.data() : {}; draw(); }));
+    }
+    const at = t => { if (!t) return ''; const d = new Date(t), same = d.toDateString() === new Date().toDateString(); return (same ? 'আজ ' : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) + ', ') + d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }); };
+    // one line about a phone: [group, colour, short word, explanation]
+    function about(u) {
+        const p = P[u.uid] || {}, a = p.apk, w = p.web, c = p.consent, s = live[u.uid], n = p.now || {}, t = Date.now(), miss = [['usage', 'Usage access'], ['overlay', 'Display over other apps'], ['loc', 'Location']].filter(k => p.perm && !p.perm[k[0]]).map(k => k[1]);
+        if (p.exempt) return ['off', 'g', 'বাদ দেওয়া', 'এর ফোনে শিফট মোড চলবে না'];
+        if (!a) { if (!w) return ['none', 'g', 'এখনও খোলেনি', 'একবার JT Squad খুললেই এখানে দেখা যাবে']; if (w.plat === 'ios') return ['ios', 'g', 'iPhone', 'iPhone-এ অন্য অ্যাপ বন্ধ করা যায় না, ফোন বক্সে রাখুন']; return ['web', 'b', w.kind === 'app' ? 'Web app আছে, APK লাগবে' : 'Browser-এ খোলে, APK লাগবে', 'Web app অন্য অ্যাপ বন্ধ করতে পারে না'];
+        }
+        if (!c || c.v !== TEXT_V) return ['apk', 'y', 'APK আছে, Allow বাকি', 'এখনও রাজি হয়নি']; if (c.s !== 'yes') return ['bad', 'r', 'রাজি হয়নি', 'Allow দেয়নি, ' + at(c.at)];
+        if (miss.length) return ['bad', 'r', 'অনুমতি বন্ধ', miss.join(', ') + ' চালু নেই'];
+        if (s) {
+            if (n.shift !== s.id || n.mode === 'ended') return t - (s.at || t) < 120000 ? ['ok', 'y', 'শিফট শুরু হচ্ছে', ''] : ['bad', 'r', 'শিফটে, কিন্তু মোড চালু নয়', 'web থেকে Check In করেছে, বা app বন্ধ আছে'];
+            if (n.mode === 'broken') return ['bad', 'r', 'মোড কাজ করছে না', (n.usage ? '' : 'Usage access ') + (n.overlay ? '' : 'Display over other apps ') + 'বন্ধ করেছে, ' + at(n.at)];
+            const old = t - n.at > 15 * 60000 ? ' · শেষ খবর ' + mins(t - n.at) + ' মিনিট আগে' : '';
+            if (n.mode === 'on') return ['ok', 'k', 'শিফট মোড চলছে', (n.loc ? '' : 'Location বন্ধ · ') + 'Check In ' + at(s.at) + old];
+            return ['ok', 'y', { away: 'দোকানের বাইরে, খোলা', break: 'Break চলছে', free: 'আপনি খুলে দিয়েছেন', off: 'বন্ধ' }[n.mode] || n.mode, at(n.at) + old];
+        }
+        return ['ok', 'k', 'তৈরি', 'Check In করলে চালু হবে'];
+    }
+    function draw() {
+        const b = $('wmAdmin'); if (!b) return; const L = staff.map(u => ({ u, s: about(u) })), n = g => L.filter(l => g.includes(l.s[0])).length, rank = { bad: 0, apk: 1, web: 2, none: 3, ok: 4, ios: 5, off: 6 };
+        L.sort((p, q) => rank[p.s[0]] - rank[q.s[0]] || !!live[q.u.uid] - !!live[p.u.uid] || String(p.u.name).localeCompare(q.u.name));
+        const dot = $('wmDot'); if (dot) { dot.textContent = n(['bad']); dot.classList.toggle('hidden', !n(['bad']) || !!A.off); }
+        const h = `<div class="wm-sum"><div><b>${n(['ok'])}</b>তৈরি</div><div><b>${n(['apk'])}</b>Allow বাকি</div><div><b>${n(['web', 'none'])}</b>APK লাগবে</div><div class="${n(['bad']) ? 'r' : ''}"><b>${n(['bad'])}</b>সমস্যা</div></div>
+        <div class="wm-box"><div class="wm-line"><div class="wm-t"><b>শিফট মোড</b><span>শিফটে শুধু Call, Messages আর WhatsApp</span></div>${sw('a:off', !A.off)}</div>
+        <div class="wm-line"><div class="wm-t"><b>শুধু app থেকে Check In</b><span>চালু করলে Android-এ web থেকে Check In হবে না। সবার APK বসানোর পর চালু করুন।</span></div>${sw('a:need', !!A.need)}</div>
+        <div class="wm-line"><div class="wm-t"><b>Break</b><span>প্রতি শিফটে মোট কত মিনিট সব অ্যাপ খুলতে পারবে</span></div><select data-wmbrk>${[0, 10, 15, 20, 30].map(m => `<option value="${m}" ${(+A.brk || 0) === m ? 'selected' : ''}>${m ? m + ' মিনিট' : 'নেই'}</option>`).join('')}</select></div>
+        <div class="wm-line"><div class="wm-t"><b>APK পাঠান</b><span>${APK.replace('https://', '')}</span></div><button class="wm-b" data-wm="a:copy">Link copy</button><button class="wm-b" data-wm="a:wa">WhatsApp</button></div></div>
+        ${L.map(({ u, s }) => { const p = P[u.uid] || {}, a = p.apk, w = p.web, c = p.consent, l = live[u.uid], T = p.tries && (p.tries.list || []).length && (l ? p.tries.shift === l.id : true) ? p.tries : null, tot = T ? T.list.reduce((q, k) => q + k.c, 0) : 0, op = openRows.has(u.uid), free = (p.unlockUntil || 0) > Date.now();
+            return `<div class="wm-box st"><button class="wm-line hd" data-wm="r:${u.uid}"><div class="tr-av">${esc((u.name || '?').slice(0, 2).toUpperCase())}</div><div class="wm-t"><b>${esc(u.name)}</b><span>${s[3]}</span>${T ? `<span class="tries"><i class="fas fa-ban"></i> ${l ? 'এই শিফটে' : 'শেষ শিফটে'} ${tot} বার: ${T.list.slice(0, 3).map(k => esc(k.n) + ' ' + k.c).join(', ')}</span>` : ''}</div><em class="${s[1]}">${s[2]}</em></button>
+            ${op ? `<div class="wm-more"><dl><dt>APK install</dt><dd>${a ? '✓ ' + at(a.first) : 'না'}</dd><dt>Allow</dt><dd>${c ? (c.s === 'yes' ? '✓ রাজি, ' : '✗ রাজি নয়, ') + at(c.at) : 'না'}</dd><dt>অনুমতি</dt><dd>${p.perm ? [['usage', 'Usage'], ['overlay', 'Overlay'], ['loc', 'Location'], ['battery', 'Battery']].map(k => (p.perm[k[0]] ? '✓ ' : '✗ ') + k[1]).join(' · ') : '—'}</dd><dt>ফোন</dt><dd>${esc((a && a.model) || (w && w.model) || '—')}${a && a.os ? ' · Android ' + esc(a.os) : ''}</dd><dt>Web app</dt><dd>${w ? (w.kind === 'app' ? '✓ install আছে, ' : 'browser-এ, ') + at(w.at) : '—'}</dd>${T ? `<dt>বন্ধ অ্যাপ</dt><dd>${T.list.map(k => esc(k.n) + ' ' + k.c + ' বার (' + at(k.at) + ')').join('<br>')}</dd>` : ''}</dl>
+            <div class="wm-line"><div class="wm-t"><b>Google Maps খোলা রাখুন</b><span>ডেলিভারির লোকের জন্য</span></div>${sw('m:' + u.uid, !!p.maps)}</div><div class="wm-line"><div class="wm-t"><b>এই ফোনে শিফট মোড</b><span>বন্ধ করলে এর জন্য চলবে না</span></div>${sw('x:' + u.uid, !p.exempt)}</div>
+            ${l && a ? `<button class="wm-b full" data-wm="u:${u.uid}">${free ? 'আবার বন্ধ করুন (' + mins(p.unlockUntil - Date.now()) + ' মিনিট বাকি)' : '১৫ মিনিটের জন্য সব খুলে দিন'}</button>` : ''}</div>` : ''}</div>`; }).join('') || '<p class="wm-none">কোনো staff নেই</p>'}`;
+        if (b.dataset.h !== h) { b.dataset.h = h; b.innerHTML = h; }
+    }
+    const sw = (a, v) => `<button class="wm-sw ${v ? 'on' : ''}" role="switch" aria-checked="${v}" data-wm="${a}"><i></i></button>`;
+    const set = o => setDoc(doc(db, 'settings', 'workmode'), o, { merge: true }).catch(e => alert(e.message)), one = (u, o) => setDoc(doc(db, 'work_phones', u), Object.assign({ uid: u }, o), { merge: true }).catch(e => alert(e.message));
+    async function act(a, b) {
+        const [k, v] = a.split(':'), p = P[v] || {};
+        if (a === 'a:off') { if (A.off || confirm('সবার ফোনে শিফট মোড বন্ধ হবে। বন্ধ করবেন?')) set({ off: !A.off }); } else if (a === 'a:need') set({ need: !A.need });
+        else if (a === 'a:copy') { try { await navigator.clipboard.writeText(APK); toast('Link copy হয়েছে'); } catch (e) { prompt('Link', APK); } }
+        else if (a === 'a:wa') window.open('https://wa.me/?text=' + encodeURIComponent('*JT Squad app*\n\nসবাই এই app-টা ফোনে install করুন:\n' + APK + '\n\n1. Link খুলে file নামান, তারপর Install চাপুন\n2. একই email আর password দিয়ে login করুন\n3. "আমি রাজি, Allow" চেপে অনুমতিগুলো দিন\n\nশিফটের সময় শুধু Call, Messages আর WhatsApp খোলা থাকবে। শিফট শেষে সব খুলে যাবে।'), '_blank');
+        else if (k === 'r') { openRows.has(v) ? openRows.delete(v) : openRows.add(v); draw(); } else if (k === 'm') one(v, { maps: !p.maps }); else if (k === 'x') one(v, { exempt: !p.exempt }); else if (k === 'u') one(v, { unlockUntil: (p.unlockUntil || 0) > Date.now() ? 0 : Date.now() + 15 * 60000 });
+    }
+    document.addEventListener('change', e => { if (e.target.matches('[data-wmbrk]')) set({ brk: +e.target.value }); });
+    setInterval(() => { if ($('wmAdmin')?.offsetParent) draw(); }, 30000);
+
+    function css() {
+        const s = document.createElement('style'); s.textContent = `
+        .wm-card,.wm-line,.wm-p{display:flex;align-items:center;gap:12px}.wm-card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:12px 14px;box-shadow:var(--shadow-sm)}.wm-ic{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;font-size:17px;flex-shrink:0}
+        .wm-t{flex:1;min-width:0;text-align:left}.wm-t>b{display:block;font-size:14.5px;line-height:1.35;color:var(--ink)}.wm-t>span{display:block;font-size:12.5px;line-height:1.45;color:var(--muted)}.wm-card button,.wm-b{background:var(--plum)!important;color:#fff;font-weight:700;font-size:13px;padding:10px 13px;border-radius:12px;white-space:nowrap}
+        #wmGate{position:fixed;inset:0;z-index:95;background:var(--canvas);overflow-y:auto}.wm-hero{background:radial-gradient(90% 90% at 100% 0,rgba(247,102,58,.5),transparent 60%),linear-gradient(150deg,var(--plum),#5b2160);color:#fff;text-align:center;padding:calc(30px + env(safe-area-inset-top,0px)) 20px 26px;border-radius:0 0 28px 28px}.wm-hero.sm{padding-top:calc(24px + env(safe-area-inset-top,0px));padding-bottom:20px}.wm-hero h2{font-size:25px;font-weight:700}.wm-hero p{opacity:.8;font-size:14px}.wm-big{width:64px;height:64px;margin:0 auto 10px;border-radius:20px;display:grid;place-items:center;font-size:27px;background:rgba(255,255,255,.14)}
+        .wm-in{max-width:520px;margin:0 auto;padding:18px 18px calc(28px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:12px}.wm-lead{font-weight:700;font-size:16px;text-align:center}.wm-three{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.wm-three div{background:#EAF6EC;color:#2E7D39;border-radius:16px;padding:14px 4px;text-align:center;font-weight:700;font-size:13px}.wm-three i{display:block;font-size:21px;margin-bottom:6px}
+        .wm-ul{display:flex;flex-direction:column;gap:11px;background:#fff;border:1px solid var(--line);border-radius:18px;padding:16px;font-size:14px;line-height:1.55}.wm-ul li{display:flex;gap:11px}.wm-ul i{color:var(--melon);margin-top:4px;width:18px;text-align:center;flex-shrink:0}.wm-en{font-size:12.5px;line-height:1.5;color:var(--muted)}
+        .wm-go{display:block;width:100%;text-align:center;background:linear-gradient(135deg,#46B254,var(--kiwi));color:#fff;font-weight:700;font-size:17px;padding:15px;border-radius:16px}.wm-go:disabled{background:#DCD4DF;color:#8A8296}.wm-no{width:100%;padding:11px;font-weight:700;font-size:14px;color:var(--muted)}
+        .wm-p{background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px}.wm-p .n{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;background:#F3ECF8;color:var(--plum-2);flex-shrink:0}.wm-p.ok .n{background:#EAF6EC;color:#2E7D39}.wm-p button,.wm-help button{background:#F3ECF8;color:var(--plum-2);font-weight:700;font-size:13.5px;padding:10px 14px;border-radius:12px}.wm-p button.hot{background:var(--melon);color:#fff}.wm-help{background:#FFF9F0;border:1px solid #F6D9B8;border-radius:16px;padding:13px 14px;font-size:13px;line-height:1.6}.wm-help button{display:block;margin-top:8px;background:#fff}
+        #wmGet{position:fixed;inset:0;z-index:96;background:rgba(28,21,40,.6);display:flex;align-items:flex-end;justify-content:center}.wm-sheet{background:#fff;width:100%;max-width:480px;border-radius:26px 26px 0 0;padding:22px 20px calc(18px + env(safe-area-inset-bottom,0px));font-size:14px;line-height:1.6}.wm-sheet h3{font-size:20px;font-weight:700;margin-bottom:6px}.wm-sheet ol{list-style:decimal;padding-left:20px;margin:12px 0 16px;display:grid;gap:6px}
+        .wm-sum{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.wm-sum div{background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px 4px;text-align:center;font-size:12px;font-weight:600;color:var(--muted)}.wm-sum b{display:block;font-size:24px;line-height:1.2;color:var(--ink)}.wm-sum .r,.wm-sum .r b{color:var(--melon)}
+        .wm-box{background:#fff;border:1px solid var(--line);border-radius:18px;padding:4px 14px;box-shadow:var(--shadow-sm)}.wm-box .wm-line{padding:11px 0;width:100%}.wm-box .wm-line+.wm-line{border-top:1px solid var(--line)}.wm-box select{border:1px solid var(--line);border-radius:10px;padding:8px;font-weight:700;font-size:13px;background:#fff}.wm-sw{width:48px;height:28px;border-radius:99px!important;background:#D9CFDD;position:relative;flex-shrink:0;transition:.2s}.wm-sw i{position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:.2s}.wm-sw.on{background:var(--kiwi)}.wm-sw.on i{left:23px}
+        .wm-box em{font-style:normal;font-size:11.5px;font-weight:700;padding:5px 9px;border-radius:10px;text-align:center;max-width:38%;line-height:1.3}.wm-box em.k{background:#EAF6EC;color:#2E7D39}.wm-box em.y{background:#FFF4DC;color:#96620F}.wm-box em.r{background:#FDECEE;color:#C6283F}.wm-box em.b{background:#E8F0FE;color:#2456B8}.wm-box em.g{background:#F1EDF3;color:#6E6680}.wm-t .tries{color:#C6283F;font-weight:600}
+        .wm-more{border-top:1px solid var(--line);padding:10px 0 12px}.wm-more dl{display:grid;grid-template-columns:88px 1fr;gap:6px 10px;font-size:13px;line-height:1.5;margin-bottom:6px}.wm-more dt{color:var(--muted)}.wm-more dd{font-weight:600}.wm-b.full{width:100%;margin-top:8px;padding:12px}.wm-none{text-align:center;color:var(--muted);padding:20px}`;
+        document.head.appendChild(s);
+    }
+    return { member, shiftIs, stops, admin };
+}
