@@ -1308,7 +1308,7 @@
         <!-- ======= LEAVE REQUEST ALERTS (admin / manager) ======= -->
         <div id="bellPanel" class="bell-panel hidden bn" onclick="event.stopPropagation()">
             <div class="flex items-center justify-between px-4 py-3" style="border-bottom:1px solid var(--line)">
-                <p class="font-extrabold text-[15px]"><i class="fas fa-bell mr-1.5" style="color:var(--melon)"></i>Leave Requests</p>
+                <p class="font-extrabold text-[15px]"><i class="fas fa-bell mr-1.5" style="color:var(--melon)"></i>Requests</p>
                 <span class="text-[11px] font-bold" style="color:var(--muted)" id="bellSub"></span>
             </div>
             <div id="bellList" class="overflow-y-auto"></div>
@@ -1347,7 +1347,7 @@
         import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-auth.js";
         import { getFirestore, collection, addDoc, doc, getDoc, getDocs, setDoc, updateDoc, onSnapshot, query, where, orderBy, limit, deleteDoc, serverTimestamp, runTransaction, Timestamp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
 
-        import { setupWork } from "./work.js?v=5";
+        import { setupWork } from "./work.js?v=6";
 
         const firebaseConfig = { apiKey: "AIzaSyCtrDxf2S2Zp1hY1RMJQzLHb9TGnup4SLE", authDomain: "jt-squad-manager.firebaseapp.com", projectId: "jt-squad-manager", storageBucket: "jt-squad-manager.firebasestorage.app", messagingSenderId: "444609515858", appId: "1:444609515858:web:0e4d00cf14a107618bea8b" };
         const app = initializeApp(firebaseConfig);
@@ -3908,6 +3908,14 @@
         }
 
         // ---- Admin / Manager: in-app alert for new leave requests ----
+        // requests from staff to open one blocked app (work.js, Phones tab), shown to the admin in the same bell
+        let appAsks = [];
+        function setAppAsks(all, fresh) {
+            appAsks = all; if (currentUserData?.role !== 'admin') { appAsks = []; if (!all.length) return; }
+            if (fresh.length) { showToast(`🔔 ${fresh[0].name}: ${fresh[0].app} খোলার Request${fresh.length > 1 ? ` (আরও ${fresh.length - 1}টা)` : ''}`); bellPing(); }
+            renderBell();
+        }
+        window.askOpen = () => { document.getElementById('bellPanel').classList.add('hidden'); document.querySelector('.admin-tab-btn[onclick*="phones"]').click(); document.querySelector('#wmAdmin .ask')?.scrollIntoView({ block: 'center' }); };
         let bellItems = [], bellReady = false;
         const BELL_KEY = 'jtBellSeen';
         const bellSeen = new Set((() => { try { return JSON.parse(localStorage.getItem(BELL_KEY) || '[]'); } catch (e) { return []; } })());
@@ -3937,13 +3945,13 @@
             } catch (e) {}
         }
         function renderBell() {
-            const n = bellItems.length, unseen = bellItems.filter(x => !bellSeen.has(x.id)).length;
+            const n = bellItems.length + appAsks.length, unseen = [...bellItems, ...appAsks].filter(x => !bellSeen.has(x.id)).length;
             const badge = document.getElementById('bellBadge');
             badge.textContent = n; badge.classList.toggle('hidden', !n); badge.classList.toggle('fresh', unseen > 0);
             document.getElementById('bellBtn').classList.toggle('has', n > 0);
             document.getElementById('bellSub').textContent = n ? `${n} pending` : '';
             const isAdmin = currentUserData?.role === 'admin';
-            document.getElementById('bellList').innerHTML = n ? bellItems.map(r => {
+            document.getElementById('bellList').innerHTML = n ? appAsks.map(r => `<div class="bell-item${bellSeen.has(r.id) ? '' : ' unseen'}" onclick="window.askOpen()">${bellSeen.has(r.id) ? '<span style="width:8px"></span>' : '<span class="dot"></span>'}<div class="flex-1 min-w-0"><p class="font-bold text-[14px]">${esc(r.name)} <span class="lv-chip pending ml-1">APP</span></p><p class="text-[12.5px] font-semibold mt-0.5">${esc(r.app)} খুলে দিতে বলেছে</p><p class="text-[11px] mt-1" style="color:#A79FB0">tap → Phones tab</p></div></div>`).join('') + bellItems.map(r => {
                 const dt = new Date(r.date + 'T00:00');
                 const nice = dt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) + ' · ' + DAY_BN[dt.getDay()];
                 const sent = r.createdAt?.toDate?.();
@@ -3955,7 +3963,7 @@
                         ${r.reason ? `<p class="text-[12px] mt-0.5 truncate" style="color:var(--muted)">"${esc(r.reason)}"</p>` : ''}
                         <p class="text-[11px] mt-1" style="color:#A79FB0">${sent ? 'পাঠিয়েছে ' + sent.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}${isAdmin ? ' · tap → Leaves tab' : ''}</p>
                     </div></div>`;
-            }).join('') : '<p class="text-center text-[13px] py-8" style="color:var(--muted)">কোনো pending leave request নেই ✓</p>';
+            }).join('') : '<p class="text-center text-[13px] py-8" style="color:var(--muted)">কোনো pending request নেই ✓</p>';
         }
         window.toggleBell = (e) => {
             e && e.stopPropagation();
@@ -3965,7 +3973,7 @@
             if (opening) {
                 renderBell();
                 // mark as seen once the list has been shown
-                bellItems.forEach(x => bellSeen.add(x.id));
+                [...bellItems, ...appAsks].forEach(x => bellSeen.add(x.id));
                 try { localStorage.setItem(BELL_KEY, JSON.stringify([...bellSeen].slice(-300))); } catch (err) {}
                 setTimeout(renderBell, 1500);
             }
@@ -4086,7 +4094,7 @@
         };
 
 
-        WORK = setupWork({ db, auth, fs: { doc, collection, query, where, onSnapshot, setDoc }, OUTLETS, cfg: () => APP_CONFIG, trSub, toast: showToast, esc, apiKey: firebaseConfig.apiKey });
+        WORK = setupWork({ db, auth, fs: { doc, collection, query, where, onSnapshot, setDoc }, OUTLETS, cfg: () => APP_CONFIG, trSub, toast: showToast, esc, onAsks: setAppAsks, apiKey: firebaseConfig.apiKey });
     </script>
 </body>
 </html>

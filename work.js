@@ -2,9 +2,11 @@
 // The blocking itself is done by the Android app (JT-Squad-App, window.JTWork); a web page or an installed web app cannot do it.
 // Nobody gets past the consent + permission page (gate): no Allow, no JT Squad. With `need` on, Android web gets only the "get the app" page.
 // This file: the consent + permission screens, start/stop with the shift, and the admin's "Phones" tab.
-// Data: settings/workmode {off, need, brk, brkH: break minutes for a full and a half day}   work_phones/{uid} {web, apk, consent, perm, now, tries, unlockUntil, exempt, maps, half: half-day staff, brk: own break minutes, null = as the day, cant: when they said this phone has no overlay switch, kot: has the KOT tab, rider: phone number of the delivery boy whose Delivery tab this person has}
+// Data: settings/workmode {off, need, brk, brkH: break minutes for a full and a half day}   work_phones/{uid} {web, apk, consent, perm, now, tries, unlockUntil, exempt, maps, half: half-day staff, brk: own break minutes, null = as the day, cant: when they said this phone has no overlay switch, kot: has the KOT tab, rider: phone number of the delivery boy whose Delivery tab this person has,
+//   asks: [{p: package, n: name, at}] apps this person asked for (written by the phone), apps: {package: {s: 'yes' | 'no', n, at, ask: which request it answers}} (written by the admin)}
 export const APK = 'https://juicetherapy.pages.dev/jt-squad.apk';
 const TEXT_V = 1;                       // raise it when the consent text changes: everyone is asked again
+const NEWEST = 3;                       // versionCode of the APK above: older ones are asked to update
 const STAFF = ['member', 'fulltime', 'manager'];
 
 export function setupWork(x) {
@@ -33,7 +35,7 @@ export function setupWork(x) {
     }
     // "not there" counts only when the server says so: a slow line must not show the consent page to someone who has allowed everything
     const META = { includeMetadataChanges: true }, unsure = s => !s.exists() && s.metadata.fromCache;
-    function leave() { me = S = D = null; meUid = ''; tabs(); gate(''); $('wmGet')?.remove(); }   // signed out
+    function leave() { me = S = D = null; staff = []; P = {}; heard = null; x.onAsks([], []); meUid = ''; tabs(); gate(''); $('wmGet')?.remove(); }   // signed out
 
     // which phone this is, and how JT Squad is opened on it. This is how the admin sees who already has it
     async function report() {
@@ -65,7 +67,7 @@ export function setupWork(x) {
         if (n) {
             const p = phone();
             if (shift && on() && yes() && p.usage && p.overlay) {
-                const j = { uid: me.uid, shift: shift.id, start: shift.start, day: new Date().toLocaleDateString('en-CA'), key: x.apiKey, shops: shift.outlet ? Object.values(OUTLETS).map(o => ({ lat: +o.lat, lng: +o.lng })) : [], radius: +cfg().radius || 200, maps: !!D.maps, brk: brkOf(S, D), until: D.unlockUntil || 0 };
+                const j = { uid: me.uid, shift: shift.id, start: shift.start, day: new Date().toLocaleDateString('en-CA'), key: x.apiKey, shops: shift.outlet ? Object.values(OUTLETS).map(o => ({ lat: +o.lat, lng: +o.lng })) : [], radius: +cfg().radius || 200, maps: !!D.maps, apps: D.apps || {}, brk: brkOf(S, D), until: D.unlockUntil || 0 };
                 const s = JSON.stringify(j); if ((s !== sig || (!p.run && Date.now() - begun > 20000)) && Date.now() - shift.start < 15.9 * 36e5) { sig = s; begun = Date.now(); j.rt = auth.currentUser?.refreshToken || ''; n.begin(JSON.stringify(j)); }
             } else if (p.run && p.uid === me.uid && (!on() || (known && !shift))) { sig = ''; n.end(); }   // known: a page that has just been opened has not heard about the shift yet, and must not stop it
         }
@@ -78,6 +80,7 @@ export function setupWork(x) {
     // The Delivery tab: the shop's own delivery panel (delivery.html), for whom the admin has linked to a delivery boy of the POS list. Not tied to the shift:
     // an order that is on the way must stay reachable. With the screen off the place is sent by the app itself (window.JTNative, from version 2 on).
     window.JTDelivery = { phone: () => (me && D && D.rider) || '' };
+    const stale = () => N() && !((phone().v || 1) >= NEWEST);
     const old = () => N() && !(phone().v >= 2);
     function tabs() {
         kot(); const b = $('navDelivery'), t = $('memberDelivery'); if (!b || !t) return; const has = window.JTDelivery.phone(), f = t.querySelector('iframe'); b.classList.toggle('hidden', !has);
@@ -106,11 +109,13 @@ export function setupWork(x) {
                 else if (m === 'break') h = row('fa-mug-hot', '#FFF4DC', '#B7791F', 'Break চলছে', `${mins(p.brkEnd - t)} মিনিট বাকি, সব অ্যাপ খোলা`, 'কাজে ফিরি', 'back');
                 else if (m === 'free') h = row('fa-lock-open', '#FFF4DC', '#B7791F', 'Admin খুলে দিয়েছেন', `${mins(p.until - t)} মিনিট সব অ্যাপ খোলা`);
                 else if (m === 'away') h = row('fa-location-dot', '#FFF4DC', '#B7791F', 'আপনি দোকানের বাইরে', 'সব অ্যাপ খোলা, দোকানে ফিরলে আবার চালু হবে');
-                else h = row('fa-shield-halved', '#EAF6EC', 'var(--kiwi)', 'শিফট মোড চলছে', 'Call, Messages আর WhatsApp খোলা', p.brkLeft > 0 ? `Break ${mins(p.brkLeft)} মিনিট` : '', 'brk');
+                else h = row('fa-shield-halved', '#EAF6EC', 'var(--kiwi)', 'শিফট মোড চলছে', openNow(), p.brkLeft > 0 ? `Break ${mins(p.brkLeft)} মিনিট` : '', 'brk');
+                if (!shift && stale() && yes() && ready(p)) h += row('fa-arrow-up', '#E8F0FE', '#2456B8', 'JT Squad-এর নতুন version', 'কাজের অ্যাপ বন্ধ থাকলে Admin-কে Request করা যাবে', 'Update', 'upd');
             } else if (droid) h = row('fa-mobile-screen', '#F3ECF8', 'var(--plum-2)', D.apk ? 'JT Squad app থেকে Check In করুন' : 'JT Squad app নামান', D.apk ? 'আপনার ফোনে app install আছে' : 'শিফট মোডের জন্য ফোনে app লাগবে', D.apk ? '' : 'নামান', 'get');
         }
         if (c.dataset.h !== h) { c.dataset.h = h; c.innerHTML = h; }
     }
+    const openNow = () => { const L = Object.values(D.apps || {}).filter(a => a && a.s === 'yes').map(a => esc(a.n)); return L.length ? 'Call, Messages, WhatsApp, ' + L.join(', ') + ' খোলা' : 'Call, Messages আর WhatsApp খোলা'; };
     const row = (ic, bg, col, t, s, btn, act) => `<div class="wm-card"><div class="wm-ic" style="background:${bg};color:${col}"><i class="fas ${ic}"></i></div><div class="wm-t"><b>${t}</b><span>${s}</span></div>${btn ? `<button data-wm="${act}">${btn}</button>` : ''}</div>`;
 
     // the phone's own Location switch: allowed for the app is not enough, with the switch off no place ever comes
@@ -138,7 +143,7 @@ export function setupWork(x) {
             <div class="wm-three"><div><i class="fas fa-phone"></i>Call</div><div><i class="fas fa-message"></i>Messages</div><div><i class="fab fa-whatsapp"></i>WhatsApp</div></div>
             <ul class="wm-ul"><li><i class="fas fa-play"></i><span><b>কখন চালু হয়:</b> Check In করলে, যতক্ষণ আপনি দোকানে আছেন।</span></li><li><i class="fas fa-stop"></i><span><b>কখন বন্ধ হয়:</b> শিফট শেষ করলে সব অ্যাপ নিজে থেকেই খুলে যায়। দোকানের বাইরে গেলেও খুলে যায়।</span></li>
             <li><i class="fas fa-eye"></i><span><b>Admin কী দেখেন:</b> শিফট মোড চালু কিনা, ফোনের মডেল, আর শিফটে কোন বন্ধ অ্যাপ কতবার খোলা হয়েছে।</span></li><li><i class="fas fa-user-shield"></i><span><b>কী দেখা হয় না:</b> আপনার মেসেজ, ছবি, call, পাসওয়ার্ড বা স্ক্রিনের লেখা। শিফটের বাইরে কিছুই দেখা হয় না।</span></li>
-            <li><i class="fas fa-phone-volume"></i><span><b>জরুরি দরকারে:</b> call সবসময় চলবে। অন্য অ্যাপ লাগলে Admin-কে বলুন, তিনি সঙ্গে সঙ্গে খুলে দিতে পারেন।</span></li></ul>
+            <li><i class="fas fa-phone-volume"></i><span><b>জরুরি দরকারে:</b> call সবসময় চলবে। কাজের জন্য অন্য অ্যাপ লাগলে সেটা খুলে <b>Request</b> চাপুন, Admin খুলে দিতে পারেন।</span></li></ul>
             <p class="wm-en">During a shift at the outlet only calls, messages and WhatsApp stay open. The admin sees whether shift mode is on, your phone model, and which blocked apps were opened and how often. Your messages, photos, calls and screen are never read. It stops when the shift ends.</p>
             <p class="wm-must">Allow না দিলে JT Squad খুলবে না।</p><button class="wm-go" data-wm="yes">আমি রাজি, Allow</button>${out()}</div>`;
         else {
@@ -154,9 +159,9 @@ export function setupWork(x) {
         if (g.dataset.h !== h) { const y = g.scrollTop; g.dataset.h = h; g.innerHTML = h; g.scrollTop = ok ? y : 0; }
     }
 
-    function getApp() {
+    function getApp(up) {
         let g = $('wmGet'); if (g) g.remove(); g = document.createElement('div'); g.id = 'wmGet'; g.className = 'bn';
-        g.innerHTML = `<div class="wm-sheet"><h3>JT Squad app নামান</h3><p>শিফট মোড শুধু app থেকে চলে। আগে থেকে web app থাকলেও এটা লাগবে, কারণ web app অন্য অ্যাপ বন্ধ করতে পারে না।</p><ol><li><b>নামান</b> চাপুন, তারপর ফাইলটা খুলুন।</li><li>ফোন জিজ্ঞেস করলে <b>Install unknown apps</b> চালু করুন।</li><li><b>Install</b> চাপুন, app খুলে একই email আর password দিয়ে login করুন।</li></ol><a href="${APK}" class="wm-go">নামান</a><button class="wm-no" data-wm="closeget">বন্ধ করুন</button></div>`;
+        g.innerHTML = up ? `<div class="wm-sheet"><h3>নতুন version নামান</h3><p>পুরোনোটা মুছতে হবে না। Login আর অনুমতি সব থেকে যাবে।</p><ol><li><b>নামান</b> চাপুন, তারপর ফাইলটা খুলুন।</li><li><b>Update</b> চাপুন।</li><li>JT Squad আবার খুলুন।</li></ol><a href="${APK}" class="wm-go">নামান</a><button class="wm-no" data-wm="closeget">পরে</button></div>` : `<div class="wm-sheet"><h3>JT Squad app নামান</h3><p>শিফট মোড শুধু app থেকে চলে। আগে থেকে web app থাকলেও এটা লাগবে, কারণ web app অন্য অ্যাপ বন্ধ করতে পারে না।</p><ol><li><b>নামান</b> চাপুন, তারপর ফাইলটা খুলুন।</li><li>ফোন জিজ্ঞেস করলে <b>Install unknown apps</b> চালু করুন।</li><li><b>Install</b> চাপুন, app খুলে একই email আর password দিয়ে login করুন।</li></ol><a href="${APK}" class="wm-go">নামান</a><button class="wm-no" data-wm="closeget">বন্ধ করুন</button></div>`;
         document.body.appendChild(g);
     }
 
@@ -165,7 +170,7 @@ export function setupWork(x) {
         if (a === 'gate') gate('perm'); else if (a === 'yes') { agreed = true; put({ consent: { s: 'yes', at: Date.now(), v: TEXT_V } }); gate('perm'); }
         else if (a === 'out') { gate(''); $('logoutBtn').click(); } else if (a === 'panel') { gate(''); window.exitMyZone(); }
         else if (a === 'done') { gate(''); step(); report(); } else if (a.startsWith('ask:')) ask(a.slice(4)); else if (a === 'cant') put({ cant: Date.now() });
-        else if (a === 'brk') { if (confirm('Break শুরু করবেন? সব অ্যাপ খুলে যাবে।')) N().brk(true); } else if (a === 'back') N().brk(false); else if (a === 'get') getApp(); else if (a === 'closeget') $('wmGet').remove();
+        else if (a === 'brk') { if (confirm('Break শুরু করবেন? সব অ্যাপ খুলে যাবে।')) N().brk(true); } else if (a === 'back') N().brk(false); else if (a === 'get') getApp(); else if (a === 'upd') getApp(true); else if (a === 'closeget') $('wmGet').remove();
         else act(a, b);
     });
     // Android shows its own question only twice; after that the switch is on the App info page
@@ -210,19 +215,30 @@ export function setupWork(x) {
         const m = new Map(); all.flat().forEach(x => { const f = x && x.mapValue && x.mapValue.fields; if (!f || !f.phone || (f.active && f.active.booleanValue === false)) return; const ph = ten(f.phone.stringValue); if (ph.length === 10 && !m.has(ph)) m.set(ph, (f.name && f.name.stringValue) || ph); }); boys = [...m]; draw();
     }
     const rider = (u, p) => { const L = boys || [], k = p.rider || ''; return `<select data-wmrider="${u.uid}"><option value="">নেই</option>${(k && !L.some(b => b[0] === k) ? [[k, 'লিস্টে নেই'], ...L] : L).map(([ph, n]) => `<option value="${ph}" ${ph === k ? 'selected' : ''}>${esc(n)} ··${ph.slice(-4)}${ten(u.phone) === ph ? ' ✓' : ''}</option>`).join('')}</select>`; };
+    // requests to open one app: the phone writes `asks`, the answer goes into `apps`. The time in `ask` (the phone's own clock) says which request was answered
+    let heard = null; const ansOf = (p, k) => (p.apps || {})[k] || {};
+    const pend = u => { const p = P[u.uid] || {}; return (Array.isArray(p.asks) ? p.asks : []).filter(a => a && a.p && ansOf(p, a.p).s !== 'yes' && a.at > (ansOf(p, a.p).ask || 0)).map(a => ({ u, p: a.p, n: a.n || a.p, at: a.at, id: u.uid + '|' + a.p + '|' + a.at })); };
+    function answer(uid, pkg, s) {
+        const p = P[uid] || {}, a = (p.asks || []).find(q => q.p === pkg), o = ansOf(p, pkg), n = (a && a.n) || o.n || pkg, who = (staff.find(u => u.uid === uid) || {}).name || '';
+        one(uid, { apps: { [pkg]: { s, n, at: Date.now(), ask: Math.max((a && a.at) || 0, o.ask || 0) } } }); toast(s === 'yes' ? `${n} খুলে দেওয়া হলো · ${who}` : `${n} বন্ধই থাকবে · ${who}`);
+    }
     function draw() {
+        const Q = staff.flatMap(pend).sort((p, q) => q.at - p.at), ids = Q.map(q => q.id);
+        if (staff.length && (heard === null || ids.join() !== heard.join())) { const fresh = Q.filter(q => !(heard || []).includes(q.id)); heard = ids; x.onAsks(Q.map(q => ({ id: q.id, name: q.u.name, app: q.n, at: q.at })), fresh.map(q => ({ name: q.u.name, app: q.n }))); }
         const b = $('wmAdmin'); if (!b) return; const L = staff.map(u => ({ u, s: about(u) })), n = g => L.filter(l => g.includes(l.s[0])).length, rank = { bad: 0, apk: 1, web: 2, none: 3, ok: 4, ios: 5, off: 6 };
         L.sort((p, q) => rank[p.s[0]] - rank[q.s[0]] || !!live[q.u.uid] - !!live[p.u.uid] || String(p.u.name).localeCompare(q.u.name));
-        const dot = $('wmDot'); if (dot) { dot.textContent = n(['bad']); dot.classList.toggle('hidden', !n(['bad']) || !!A.off); }
+        const dot = $('wmDot'); if (dot) { const k = (A.off ? 0 : n(['bad'])) + Q.length; dot.textContent = k; dot.classList.toggle('hidden', !k); }
         const h = `<div class="wm-sum"><div><b>${n(['ok'])}</b>তৈরি</div><div><b>${n(['apk'])}</b>Allow বাকি</div><div><b>${n(['web', 'none'])}</b>APK লাগবে</div><div class="${n(['bad']) ? 'r' : ''}"><b>${n(['bad'])}</b>সমস্যা</div></div>
+        ${Q.length ? `<div class="wm-box ask"><div class="wm-line"><div class="wm-t"><b><i class="fas fa-hand"></i> অ্যাপ খোলার Request (${Q.length})</b><span>খুলে দিলে শুধু তার ফোনে, শিফটের সময়ও চলবে। পরে নামে চেপে আবার বন্ধ করা যায়।</span></div></div>${Q.map(q => { const T = (P[q.u.uid].tries || {}).list || [], c = (T.find(t => t.p === q.p) || {}).c; return `<div class="wm-line"><div class="wm-t"><b>${esc(q.n)}</b><span>${esc(q.u.name)} · ${at(q.at)}${c ? ` · ${c} বার খুলতে গেছে` : ''}</span></div><button class="wm-b no" data-wm="n:${q.u.uid}:${esc(q.p)}">না</button><button class="wm-b yes" data-wm="y:${q.u.uid}:${esc(q.p)}">খুলে দিন</button></div>`; }).join('')}</div>` : ''}
         <div class="wm-box"><div class="wm-line"><div class="wm-t"><b>শিফট মোড</b><span>শিফটে শুধু Call, Messages আর WhatsApp</span></div>${sw('a:off', !A.off)}</div>
         <div class="wm-line"><div class="wm-t"><b>শুধু app থেকে ঢোকা যাবে</b><span>চালু থাকলে Android-এ web থেকে JT Squad খুলবে না, app লাগবে।</span></div>${sw('a:need', !!A.need)}</div>
         <div class="wm-line"><div class="wm-t"><b>Break: Full day</b><span>প্রতি শিফটে মোট কত মিনিট সব অ্যাপ খুলতে পারবে</span></div>${pick('full', dayBrk(A, false))}</div>
         <div class="wm-line"><div class="wm-t"><b>Break: Half day</b><span>কে Half day, সেটা নিচে নামে চেপে ঠিক করুন</span></div>${pick('half', dayBrk(A, true))}</div>
         <div class="wm-line"><div class="wm-t"><b>APK পাঠান</b><span>${APK.replace('https://', '')}</span></div><button class="wm-b" data-wm="a:copy">Link copy</button><button class="wm-b" data-wm="a:wa">WhatsApp</button></div></div>
-        ${L.map(({ u, s }) => { const p = P[u.uid] || {}, a = p.apk, w = p.web, c = p.consent, l = live[u.uid], T = p.tries && (p.tries.list || []).length && (l ? p.tries.shift === l.id : true) ? p.tries : null, tot = T ? T.list.reduce((q, k) => q + k.c, 0) : 0, op = openRows.has(u.uid), free = (p.unlockUntil || 0) > Date.now();
-            return `<div class="wm-box st"><button class="wm-line hd" data-wm="r:${u.uid}"><div class="tr-av">${esc((u.name || '?').slice(0, 2).toUpperCase())}</div><div class="wm-t"><b>${esc(u.name)}</b><span>${s[3]}</span>${p.exempt ? '' : `<span class="day"><i class="fas fa-mug-hot"></i> ${p.half ? 'Half day' : 'Full day'} · ${brkOf(A, p) ? 'Break ' + brkOf(A, p) + ' মিনিট' : 'Break নেই'}${p.brk != null ? ' (আলাদা)' : ''}</span>`}${p.kot || p.rider ? `<span class="day"><i class="fas fa-table-cells-large"></i> ${[p.kot && 'KOT', p.rider && 'Delivery'].filter(Boolean).join(' আর ')} tab আছে</span>` : ''}${T ? `<span class="tries"><i class="fas fa-ban"></i> ${l ? 'এই শিফটে' : 'শেষ শিফটে'} ${tot} বার: ${T.list.slice(0, 3).map(k => esc(k.n) + ' ' + k.c).join(', ')}</span>` : ''}</div><em class="${s[1]}">${s[2]}</em></button>
-            ${op ? `<div class="wm-more"><dl><dt>APK install</dt><dd>${a ? '✓ ' + at(a.first) : 'না'}</dd><dt>Allow</dt><dd>${c ? (c.s === 'yes' ? '✓ রাজি, ' : '✗ রাজি নয়, ') + at(c.at) : 'না'}</dd><dt>অনুমতি</dt><dd>${p.perm ? [['usage', 'Usage'], ['overlay', 'Overlay'], ['loc', 'Location'], ['battery', 'Battery']].map(k => (p.perm[k[0]] ? '✓ ' : '✗ ') + k[1]).join(' · ') : '—'}</dd><dt>ফোন</dt><dd>${esc((a && a.model) || (w && w.model) || '—')}${a && a.os ? ' · Android ' + esc(a.os) : ''}</dd><dt>Web app</dt><dd>${w ? (w.kind === 'app' ? '✓ install আছে, ' : 'browser-এ, ') + at(w.at) : '—'}</dd>${T ? `<dt>বন্ধ অ্যাপ</dt><dd>${T.list.map(k => esc(k.n) + ' ' + k.c + ' বার (' + at(k.at) + ')').join('<br>')}</dd>` : ''}</dl>
+        ${L.map(({ u, s }) => { const p = P[u.uid] || {}, a = p.apk, w = p.web, c = p.consent, l = live[u.uid], T = p.tries && (p.tries.list || []).length && (l ? p.tries.shift === l.id : true) ? p.tries : null, tot = T ? T.list.reduce((q, k) => q + k.c, 0) : 0, op = openRows.has(u.uid), ok = Object.entries(p.apps || {}).filter(e => e[1] && e[1].s === 'yes'), free = (p.unlockUntil || 0) > Date.now();
+            return `<div class="wm-box st"><button class="wm-line hd" data-wm="r:${u.uid}"><div class="tr-av">${esc((u.name || '?').slice(0, 2).toUpperCase())}</div><div class="wm-t"><b>${esc(u.name)}</b><span>${s[3]}</span>${p.exempt ? '' : `<span class="day"><i class="fas fa-mug-hot"></i> ${p.half ? 'Half day' : 'Full day'} · ${brkOf(A, p) ? 'Break ' + brkOf(A, p) + ' মিনিট' : 'Break নেই'}${p.brk != null ? ' (আলাদা)' : ''}</span>`}${p.kot || p.rider ? `<span class="day"><i class="fas fa-table-cells-large"></i> ${[p.kot && 'KOT', p.rider && 'Delivery'].filter(Boolean).join(' আর ')} tab আছে</span>` : ''}${ok.length ? `<span class="day"><i class="fas fa-lock-open"></i> খোলা: ${ok.map(e => esc(e[1].n || e[0])).join(', ')}</span>` : ''}${T ? `<span class="tries"><i class="fas fa-ban"></i> ${l ? 'এই শিফটে' : 'শেষ শিফটে'} ${tot} বার: ${T.list.slice(0, 3).map(k => esc(k.n) + ' ' + k.c).join(', ')}</span>` : ''}</div><em class="${s[1]}">${s[2]}</em></button>
+            ${op ? `<div class="wm-more"><dl><dt>APK install</dt><dd>${a ? '✓ ' + at(a.first) + (a.v >= NEWEST ? '' : ' · পুরোনো version, Update লাগবে') : 'না'}</dd><dt>Allow</dt><dd>${c ? (c.s === 'yes' ? '✓ রাজি, ' : '✗ রাজি নয়, ') + at(c.at) : 'না'}</dd><dt>অনুমতি</dt><dd>${p.perm ? [['usage', 'Usage'], ['overlay', 'Overlay'], ['loc', 'Location'], ['battery', 'Battery']].map(k => (p.perm[k[0]] ? '✓ ' : '✗ ') + k[1]).join(' · ') : '—'}</dd><dt>ফোন</dt><dd>${esc((a && a.model) || (w && w.model) || '—')}${a && a.os ? ' · Android ' + esc(a.os) : ''}</dd><dt>Web app</dt><dd>${w ? (w.kind === 'app' ? '✓ install আছে, ' : 'browser-এ, ') + at(w.at) : '—'}</dd>${T ? `<dt>বন্ধ অ্যাপ</dt><dd>${T.list.map(k => esc(k.n) + ' ' + k.c + ' বার (' + at(k.at) + ')').join('<br>')}</dd>` : ''}</dl>
+            ${ok.map(([k, o]) => `<div class="wm-line"><div class="wm-t"><b>${esc(o.n || k)}</b><span>শিফটেও খোলা, ${at(o.at)} থেকে</span></div><button class="wm-b no" data-wm="n:${u.uid}:${esc(k)}">আবার বন্ধ</button></div>`).join('')}
             <div class="wm-line"><div class="wm-t"><b>ডিউটি</b></div><div class="wm-seg"><button data-wm="d:${u.uid}:0" class="${p.half ? '' : 'on'}">Full day</button><button data-wm="d:${u.uid}:1" class="${p.half ? 'on' : ''}">Half day</button></div></div>
             <div class="wm-line"><div class="wm-t"><b>এর Break</b><span>আলাদা লাগলে বাছুন। পরের Check In থেকে চলবে</span></div>${pick(u.uid, p.brk != null ? +p.brk : null, dayBrk(A, !!p.half))}</div>
             <div class="wm-line"><div class="wm-t"><b>Google Maps খোলা রাখুন</b><span>ডেলিভারির লোকের জন্য</span></div>${sw('m:' + u.uid, !!p.maps)}</div><div class="wm-line"><div class="wm-t"><b>KOT tab (Nimta)</b><span>এর JT Squad-এর নিচের মেনুতে KOT আসবে, শিফটের সময় চলবে</span></div>${sw('k:' + u.uid, !!p.kot)}</div><div class="wm-line"><div class="wm-t"><b>Delivery tab</b><span>${boys === null ? 'POS-এর লিস্ট পাওয়া যাচ্ছে না, আবার খুলুন' : 'POS-এর Deliveries লিস্টে এ কে, বেছে দিন। Google Maps-ও খুলে যাবে'}</span></div>${rider(u, p)}</div><div class="wm-line"><div class="wm-t"><b>এর জন্য শিফট মোড বাধ্যতামূলক</b><span>বন্ধ করলে Allow ছাড়াই ঢুকতে পারবে, ফোনে কিছু আটকাবে না</span></div>${sw('x:' + u.uid, !p.exempt)}</div>
@@ -238,7 +254,7 @@ export function setupWork(x) {
         if (a === 'a:off') { if (A.off || confirm('সবার ফোনে শিফট মোড বন্ধ হবে। বন্ধ করবেন?')) set({ off: !A.off }); } else if (a === 'a:need') set({ need: !A.need });
         else if (a === 'a:copy') { try { await navigator.clipboard.writeText(APK); toast('Link copy হয়েছে'); } catch (e) { prompt('Link', APK); } }
         else if (a === 'a:wa') window.open('https://wa.me/?text=' + encodeURIComponent('*JT Squad app*\n\nসবাই এই app-টা ফোনে install করুন:\n' + APK + '\n\n1. Link খুলে file নামান, তারপর Install চাপুন\n2. একই email আর password দিয়ে login করুন\n3. "আমি রাজি, Allow" চেপে সবগুলো অনুমতি চালু করুন। না দিলে app খুলবে না\n4. পুরোনো JT Squad icon মুছে দিন\n\nশিফটের সময় শুধু Call, Messages আর WhatsApp খোলা থাকবে। শিফট শেষে সব খুলে যাবে।'), '_blank');
-        else if (k === 'r') { openRows.has(v) ? openRows.delete(v) : openRows.add(v); draw(); riders(); } else if (k === 'm') one(v, { maps: !p.maps }); else if (k === 'k') one(v, { kot: !p.kot }); else if (k === 'x') one(v, { exempt: !p.exempt }); else if (k === 'd') one(v, { half: w === '1' }); else if (k === 'u') one(v, { unlockUntil: (p.unlockUntil || 0) > Date.now() ? 0 : Date.now() + 15 * 60000 });
+        else if (k === 'r') { openRows.has(v) ? openRows.delete(v) : openRows.add(v); draw(); riders(); } else if (k === 'y' || k === 'n') answer(v, w, k === 'y' ? 'yes' : 'no'); else if (k === 'm') one(v, { maps: !p.maps }); else if (k === 'k') one(v, { kot: !p.kot }); else if (k === 'x') one(v, { exempt: !p.exempt }); else if (k === 'd') one(v, { half: w === '1' }); else if (k === 'u') one(v, { unlockUntil: (p.unlockUntil || 0) > Date.now() ? 0 : Date.now() + 15 * 60000 });
     }
     document.addEventListener('change', e => { if (e.target.matches('[data-wmrider]')) { const v = e.target.value; return one(e.target.dataset.wmrider, v ? { rider: v, maps: true } : { rider: null }); } if (!e.target.matches('[data-wmbrk]')) return; const w = e.target.dataset.wmbrk, v = e.target.value; if (w === 'full') set({ brk: +v, brkH: dayBrk(A, true) }); else if (w === 'half') set({ brkH: +v }); else one(w, { brk: v === '' ? null : +v }); });
     setInterval(() => { if ($('wmAdmin')?.offsetParent) draw(); }, 30000);
@@ -257,7 +273,7 @@ export function setupWork(x) {
         .wm-sum{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.wm-sum div{background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px 4px;text-align:center;font-size:12px;font-weight:600;color:var(--muted)}.wm-sum b{display:block;font-size:24px;line-height:1.2;color:var(--ink)}.wm-sum .r,.wm-sum .r b{color:var(--melon)}
         .wm-box{background:#fff;border:1px solid var(--line);border-radius:18px;padding:4px 14px;box-shadow:var(--shadow-sm)}.wm-box .wm-line{padding:11px 0;width:100%}.wm-box .wm-line+.wm-line{border-top:1px solid var(--line)}.wm-box select{border:1px solid var(--line);border-radius:10px;padding:8px;font-weight:700;font-size:13px;background:#fff}.wm-sw{width:48px;height:28px;border-radius:99px!important;background:#D9CFDD;position:relative;flex-shrink:0;transition:.2s}.wm-sw i{position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:.2s}.wm-sw.on{background:var(--kiwi)}.wm-sw.on i{left:23px}
         .wm-box em{font-style:normal;font-size:11.5px;font-weight:700;padding:5px 9px;border-radius:10px;text-align:center;max-width:38%;line-height:1.3}.wm-box em.k{background:#EAF6EC;color:#2E7D39}.wm-box em.y{background:#FFF4DC;color:#96620F}.wm-box em.r{background:#FDECEE;color:#C6283F}.wm-box em.b{background:#E8F0FE;color:#2456B8}.wm-box em.g{background:#F1EDF3;color:#6E6680}.wm-t .day{color:var(--plum-2);font-weight:600}.wm-seg{display:flex;background:#F1EDF3;border-radius:12px;padding:3px}.wm-seg button{padding:8px 12px;border-radius:10px;font-weight:700;font-size:13px;color:var(--muted);white-space:nowrap}.wm-seg button.on{background:var(--plum);color:#fff}.wm-t .tries{color:#C6283F;font-weight:600}
-        .wm-more{border-top:1px solid var(--line);padding:10px 0 12px}.wm-more dl{display:grid;grid-template-columns:88px 1fr;gap:6px 10px;font-size:13px;line-height:1.5;margin-bottom:6px}.wm-more dt{color:var(--muted)}.wm-more dd{font-weight:600}.wm-b.full{width:100%;margin-top:8px;padding:12px}.wm-none{text-align:center;color:var(--muted);padding:20px}`;
+        .wm-more{border-top:1px solid var(--line);padding:10px 0 12px}.wm-more dl{display:grid;grid-template-columns:88px 1fr;gap:6px 10px;font-size:13px;line-height:1.5;margin-bottom:6px}.wm-more dt{color:var(--muted)}.wm-more dd{font-weight:600}.wm-card+.wm-card{margin-top:10px}.wm-box.ask{border:2px solid var(--melon)}.wm-box.ask i{color:var(--melon)}.wm-b.yes{background:#2E7D39!important}.wm-b.no{background:#F3ECF8!important;color:var(--plum-2)}.wm-b.full{width:100%;margin-top:8px;padding:12px}.wm-none{text-align:center;color:var(--muted);padding:20px}`;
         document.head.appendChild(s);
     }
     return { member, shiftIs, stops, gpsOff, tabs, admin, leave };
